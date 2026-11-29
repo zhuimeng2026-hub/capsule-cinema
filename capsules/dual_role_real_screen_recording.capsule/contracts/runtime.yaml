@@ -2,9 +2,11 @@ schema_version: capsule.runtime.v1
 roles:
   browser_evidence:
     provider: real_browser
+    modality: browser_evidence
     requires: [official_source_capture, capture_timestamp, source_url]
     prefers: [github_page_screenshot, github_scroll_recording, github_readme, official_demo, official_result_asset]
     fallback_policy: no_synthetic_source_substitution
+    delivery: agent
     capture: >-
       Playwright or agent-browser Chromium with a configured network route.
       Scroll recordings set the viewport to the target canvas ratio before
@@ -14,8 +16,10 @@ roles:
     frame_rules: address bar, URL, and QR never in frame; capture time and source_url recorded in source_asset_manifest
   github_screen_recording:
     provider: real_browser
+    modality: screen_recording
     requires: [real_browser_recording, source_url, capture_timestamp, local_video_path, sha256]
     prefers: [github_repository_page, github_readme, github_actions_or_demo]
+    delivery: agent
     capture: >-
       Record only the browser content viewport at a 9:16-friendly portrait size.
       Use a short deliberate scroll or one repository interaction; never show
@@ -23,8 +27,10 @@ roles:
     fallback_policy: missing_recording_is_blocker
   workbuddy_screen_recording:
     provider: native_obs_window_capture
+    modality: screen_recording
     requires: [workbuddy_window_recording, raw_recording_preserved, capture_timestamp, local_video_path, sha256]
     prefers: [workbuddy_chat, artifact_preview, result_tour]
+    delivery: agent
     capture: >-
       Capture the WorkBuddy main window only through OBS, with the history sidebar
       collapsed, center chat visible, and right artifact/preview panel visible.
@@ -33,32 +39,38 @@ roles:
     fallback_policy: missing_recording_is_blocker
   science_explainer:
     provider: local_compositing
+    modality: evidence_manifest
     requires: [source_asset_manifest, factual_claim_map]
     prefers: [official_repository_capture, official_demo_asset, stable_template_background]
     fallback_policy: omit_unverified_claim
+    delivery: agent
   character_anchor:
     provider: volcengine_ark
+    modality: image
     requires: [text_to_image, character_reference]
     prefers: [realistic_photo, identity_preservation, image_to_image]
     validated_with: VolcengineImageGeneratorTool
     fallback_policy: no_automatic_cloud_fallback
   motion:
     provider: autodl_art
+    modality: video
     requires: [image_to_video, character_reference]
     prefers: [vertical_video, exact_audio_timing, expressive_dialogue, short_clip_generation]
-    validated_with: minimax_h3_lightx2v_v5
+    validated_with: RunningHubMiniMaxH3MultiReferenceVideoGeneratorTool
     fallback_policy: no_automatic_cloud_fallback
   lip_sync:
     provider: autodl_art
+    modality: video
     requires: [h3_native_speech]
     prefers: [waist_up_face_visibility, identity_preservation, audio_duration_authority]
-    validated_with: minimax_h3_lightx2v_v5
+    validated_with: RunningHubMiniMaxH3VideoGeneratorTool
     fallback_policy: explicit_confirmation_required_for_external_tts
   voice:
     provider: approved_tts
+    modality: voice
     requires: [mandarin_tts]
     prefers: [natural_conversation, role_contrast, controllable_pacing]
-    validated_with: TextToSpeechTool
+    validated_with: minimax/Chinese (Mandarin)_Radio_Host
     allowed_providers: [minimax]
     character_audio_defaults:
       mode: h3_native
@@ -68,15 +80,18 @@ roles:
       expert: {voice_id: moss_audio_aaa1346a-7ce7-11f0-8e61-2e6e3c7ee85d, speed: 1.25}
   bgm:
     provider: local_asset
+    modality: bgm
     requires: [licensed_or_user_provided_audio]
     fallback_policy: no_generated_music_required
   sfx:
     provider: local_asset
+    modality: sfx
     requires: [licensed_or_capsule_packaged_audio]
   subtitles:
     provider: local
+    modality: subtitles
     requires: [chinese_subtitle_rendering, exact_text]
-    validated_with: ffmpeg
+    validated_with: VideoSubtitleTool
   assembly:
     provider: local
     requires: [concat, trim, audio_mix, vertical_canvas]

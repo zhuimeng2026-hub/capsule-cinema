@@ -278,6 +278,10 @@ celerybeat.pid
 # Environments
 .env
 .envrc
+.env.*
+env.txt
+*.env
+*.env.txt
 .venv
 env/
 venv/

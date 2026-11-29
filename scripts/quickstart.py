@@ -18,6 +18,15 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 ROOT = SCRIPT_DIR.parent
 LIB_DIR = ROOT / "lib"
 
+# Windows consoles still default to a legacy code page (GBK on zh-CN systems),
+# which cannot encode the check marks this report prints. Force UTF-8 output
+# before anything is written, so the report renders instead of crashing.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError, OSError):
+        pass
+
 sys.path.insert(0, str(LIB_DIR))
 sys.path.insert(0, str(SCRIPT_DIR))
 

@@ -22,7 +22,7 @@ _BLOCKED_REMEDIATION = (
 _INVALID_REMEDIATION = "Fix the capsule package, then run doctor again."
 
 # Keep these tool-schema fields synchronized with capsule_resolver's reads.
-_RESOLVER_STRING_LIST_FIELDS = ("requires_env", "tags")
+_RESOLVER_STRING_LIST_FIELDS = ("requires_env", "requires_commands", "tags")
 _RESOLVER_ENV_GROUP_FIELD = "requires_env_any"
 
 

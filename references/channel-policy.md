@@ -5,7 +5,7 @@ integrations are limited to:
 
 - official Volcengine Ark for image and video generation;
 - official Agnes API for optional free-tier text-to-image and short text-to-video;
-- official MiniMax for H3 2K video and TTS;
+- official MiniMax for image-01 generation, H3 2K video and TTS;
 - official Doubao for TTS;
 - RunningHub workflow adapters as public, inspectable examples.
 
@@ -19,6 +19,8 @@ are not cloud channels and remain available.
 | Image generation | `VolcengineImageGeneratorTool` (Seedream 5.0 Pro) | `ARK_API_KEY` |
 | Video generation | `Seedance20VideoGeneratorTool` (Seedance 2.0) | `ARK_API_KEY` |
 | Explicit high-resolution video | `MiniMaxH3VideoGeneratorTool` (MiniMax H3, 2K) | `MINIMAX_API_KEY` |
+| Explicit Hailuo 2.3 video | `MiniMaxHailuo23VideoGeneratorTool` (MiniMax Hailuo 2.3, V1 API) | `MINIMAX_API_KEY` |
+| Image generation with a character reference | `MiniMaxImageGeneratorTool` (MiniMax image-01) | `MINIMAX_API_KEY` |
 | Optional free-tier text-to-image | `AgnesImageGeneratorTool` (Agnes Image 2.1 Flash) | `AGNES_API_KEY` |
 | Optional free-tier short text-to-video | `AgnesVideoGeneratorTool` (Agnes Video v2.0) | `AGNES_API_KEY` |
 | MiniMax narration | `UniversalTTSTool` with `provider=minimax` | `MINIMAX_API_KEY` |

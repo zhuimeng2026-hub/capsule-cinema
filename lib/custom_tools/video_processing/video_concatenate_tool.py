@@ -5,7 +5,9 @@
 支持视频片段拼接、音频合并、背景音乐添加
 """
 
+import re
 import subprocess
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Type, List, Dict, Optional
 from pydantic import BaseModel, Field
@@ -13,6 +15,34 @@ from crewai.tools import BaseTool
 from src.logger import get_logger
 
 logger = get_logger("video_concatenate")
+
+
+@lru_cache(maxsize=1)
+def _ffmpeg_supports(flag: str) -> bool:
+    """Ask ffmpeg whether it understands an option.
+
+    Version strings are not a reliable signal: nightly and self-built binaries
+    report things like ``N-126826``, so the option list itself is the source
+    of truth.
+    """
+    try:
+        result = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-h", "full"], capture_output=True, text=True, timeout=30
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return flag in (result.stdout or "")
+
+
+def _frame_rate_flag(mode: str = "cfr") -> list[str]:
+    """Return the constant-frame-rate flag this ffmpeg understands.
+
+    FFmpeg 5 introduced ``-fps_mode`` and FFmpeg 7 removed ``-vsync``; passing
+    the removed one aborts the whole render, so the flag is probed per build.
+    """
+    if _ffmpeg_supports("-fps_mode"):
+        return ["-fps_mode", mode]
+    return ["-vsync", mode]
 
 
 class ConcatenateVideosSchema(BaseModel):
@@ -179,7 +209,7 @@ class ConcatenateVideosTool(BaseTool):
                 '-af', 'aresample=async=1:first_pts=0',  # 音频重采样，确保音视频同步
                 '-avoid_negative_ts', 'make_zero',  # 修复时间戳问题
                 '-fflags', '+genpts',     # 生成正确的PTS
-                '-vsync', 'cfr',          # 恒定帧率，避免帧跳跃
+                *_frame_rate_flag("cfr"),  # 恒定帧率，避免帧跳跃
                 '-max_muxing_queue_size', '1024',  # 增加复用队列，防止音频丢帧
                 str(output_path)
             ]

@@ -17,6 +17,8 @@ capabilities:
 - text_to_image
 - text_to_video
 - segmented_long_video
+- segment_assembly
+- text_to_image_motion
 - local_assembly
 - optional_audio
 - mama_then_xlai_signature_audio

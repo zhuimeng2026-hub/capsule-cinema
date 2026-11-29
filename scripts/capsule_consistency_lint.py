@@ -118,7 +118,7 @@ class CapsuleLint:
             if not self._rel_exists(rel):
                 self.errors.append(f"read_order file missing: {rel}")
         recipes = sorted(
-            os.path.relpath(path, self.capsule_dir)
+            os.path.relpath(path, self.capsule_dir).replace(os.sep, "/")
             for path in glob.glob(os.path.join(self.capsule_dir, "recipes", "*.md"))
         )
         for rel in recipes:

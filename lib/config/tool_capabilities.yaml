@@ -1,5 +1,5 @@
 version: 2
-capabilities_version: 1
+capabilities_version: 3
 public_channel_policy: official_only
 tools:
   VolcengineImageGeneratorTool:
@@ -43,6 +43,34 @@ tools:
     requires_env: [AGNES_API_KEY]
     cost_tier: free
     capability_source: official_api_contract_and_live_smoke_test
+
+  MiniMaxImageGeneratorTool:
+    module: custom_tools.image_generation.minimax_image_generator_tool
+    modality: image
+    provider: minimax_official
+    status: approved
+    model: image-01
+    description: MiniMax 官方 image-01 文生图渠道；可用参考图做角色一致性绑定
+    best_for: [text_to_image, character_reference, wide_aspect_ratio_coverage]
+    avoid_for: [exact_pixel_dimensions]
+    inputs:
+      prompt: {type: string, required: true}
+      output_path: {type: string, required: true}
+      aspect_ratio: {type: string, required: false}
+      reference_image_path: {type: string, required: false}
+    outputs: {image: local_file_path}
+    provides:
+      flags: {text_to_image: true, image_to_image: false, character_reference: true}
+      enums: {text_rendering: partial, prompt_language: both}
+      limits: {aspect_ratios: ["1:1", "16:9", "4:3", "3:2", "2:3", "3:4", "4:1", "9:16", "21:9"]}
+    tags: [fast_iteration, realistic_photo, style_reference]
+    strengths: [subject_reference, prompt_optimizer, wide_aspect_ratio_coverage]
+    pitfalls: [prompt_optimizer rewrites the prompt before rendering, provider normalizes pixel dimensions]
+    qa: [decode output image, verify actual dimensions, visually inspect subject fidelity and text]
+    fallback: VolcengineImageGeneratorTool
+    requires_env: [MINIMAX_API_KEY]
+    cost_tier: medium
+    capability_source: official_api_contract
 
   Seedance20VideoGeneratorTool:
     module: custom_tools.video_generation.volcengine_seedance_video_generator_tool
@@ -92,6 +120,34 @@ tools:
     cost_tier: high
     capability_source: official_api_contract
 
+  MiniMaxHailuo23VideoGeneratorTool:
+    module: custom_tools.video_generation.minimax_h3_video_generator_tool
+    modality: video
+    provider: minimax_official
+    status: approved
+    model: MiniMax-Hailuo-2.3
+    description: MiniMax 海螺 2.3 官方 V1 视频生成；只支持文生视频，适合消耗存量额度
+    best_for: [text_to_video, low_resolution_iteration, chinese_prompts]
+    avoid_for: [image_to_video, first_last_frame, multimodal_reference, native_audio]
+    inputs:
+      prompt: {type: string, required: true}
+      generation_type: {type: string, required: false, fixed: text_to_video}
+      output_path: {type: string, required: false}
+      resolution: {type: string, required: false}
+      duration: {type: integer, required: false}
+    outputs: {video: local_file_path}
+    provides:
+      flags: {text_to_video: true, image_to_video: false, first_last_frame: false, native_audio: false}
+      enums: {emotion_expressiveness: medium}
+      limits: {duration_options: [6, 10], aspect_ratios: ["16:9", "4:3", "1:1", "3:4", "9:16", "21:9"]}
+    tags: [fast_iteration, chinese_short_video_style]
+    strengths: [v1_task_api, separate_quota_pool, local_result_download]
+    pitfalls: [V1 only takes 6 or 10 second clips, caps at 1080P, result URL expires]
+    qa: [ffprobe output, verify actual dimensions and duration, inspect motion]
+    requires_env: [MINIMAX_API_KEY]
+    cost_tier: medium
+    capability_source: official_api_contract
+
   RunningHubMiniMaxH3VideoGeneratorTool:
     module: custom_tools.video_generation.runninghub_minimax_h3_video_generator_tool
     modality: video
@@ -111,9 +167,9 @@ tools:
       output_path: {type: string, required: false}
     outputs: {video: local_file_path}
     provides:
-      flags: {text_to_video: false, image_to_video: true, first_last_frame: true, native_audio: true}
+      flags: {text_to_video: false, image_to_video: true, first_last_frame: true, native_audio: true, h3_native_speech: true}
     workflow_defaults: {duration_seconds: 5, documented_dimensions: "832x480", ratio_select: "3"}
-    strengths: [public_workflow, first_last_frame, local_result_download]
+    strengths: [public_workflow, first_last_frame, h3_native_speech, local_result_download]
     pitfalls: [workflow takes about 10 minutes, result URL expires after 24 hours, ratio select is workflow-specific, provider may normalize dimensions and include native audio]
     qa: [ffprobe output, verify actual dimensions and duration, inspect motion, frame continuity, and audio]
     requires_env: [RUNNINGHUB_API_KEY]
@@ -140,10 +196,10 @@ tools:
       output_path: {type: string, required: false}
     outputs: {video: local_file_path}
     provides:
-      flags: {text_to_video: false, image_to_video: true, first_last_frame: false, native_audio: true}
+      flags: {text_to_video: false, image_to_video: true, first_last_frame: false, native_audio: true, character_reference: true}
       limits: {duration_options: [10], aspect_ratios: ["auto", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"]}
     tags: [cinematic, high_quality]
-    strengths: [multi_image_reference, local_result_download]
+    strengths: [multi_image_reference, character_reference, local_result_download]
     pitfalls: [workflow requires a 6000D-capable instance, result URL expires after 24 hours, provider may normalize dimensions and include native audio]
     qa: [ffprobe output, verify actual dimensions and duration, inspect reference consistency and audio]
     requires_env: [RUNNINGHUB_API_KEY]
@@ -276,3 +332,198 @@ tools:
     requires_env: [RUNNINGHUB_API_KEY, WANANIMATE2_API_KEY, WANANIMATE2_WEBAPP_ID]
     cost_tier: high
     capability_source: public_workflow_example
+
+  ConcatenateVideosTool:
+    module: custom_tools.video_processing.video_concatenate_tool
+    modality: assembly
+    provider: local
+    status: approved
+    description: >
+      本地 ffmpeg 装配链路：片段裁剪与时长归一、配音与音效混合、分辨率归一到统一画布、
+      再按顺序拼接成一条成片。不调用任何计费渠道。
+    best_for: [local_assembly, provider_free]
+    inputs:
+      video_paths: {type: string_list, required: true}
+      output_path: {type: string, required: true}
+    outputs: {video: local_file_path}
+    provides:
+      flags:
+        concat: true
+        trim: true
+        normalize_duration: true
+        normalize_dimensions: true
+        audio_mix: true
+        vertical_canvas: true
+    tags: [local_only, provider_free]
+    strengths: [provider_free, runs_on_local_ffmpeg, keeps_audio_in_sync]
+    pitfalls: [re-encodes every segment, so concat costs CPU time on long timelines]
+    qa: [ffprobe the result, verify the total duration, verify every segment shares one resolution]
+    requires_env: []
+    requires_commands: [ffmpeg, ffprobe]
+    cost_tier: free
+    capability_source: local_tool_implementation
+
+  VideoQualityCheckerTool:
+    module: custom_tools.quality_check.video_quality_checker_tool
+    modality: qa
+    provider: local
+    status: approved
+    description: >
+      本地质检链路：ffprobe 探测容器与流、解码可用性检查、联系表抽帧拼版、
+      以及角色一致性和画面文案复核。不调用任何计费渠道。
+    best_for: [local_qa, provider_free]
+    inputs:
+      video_path: {type: string, required: true}
+    outputs: {qa_report: local_file_path}
+    provides:
+      flags:
+        ffprobe: true
+        decode_check: true
+        contact_sheet: true
+        identity_review: true
+        visible_copy_review: true
+    tags: [local_only, provider_free]
+    strengths: [provider_free, runs_on_local_ffmpeg, catches planning language on frame]
+    pitfalls: [contact sheets are large, review them before publishing]
+    qa: [inspect the contact sheet, confirm no planning or meta language is visible]
+    requires_env: []
+    requires_commands: [ffmpeg, ffprobe]
+    cost_tier: free
+    capability_source: local_tool_implementation
+
+  VideoSubtitleTool:
+    module: custom_tools.video_processing.video_subtitle_tool
+    modality: subtitles
+    provider: local
+    status: approved
+    description: 本地 ffmpeg 字幕渲染：中文字幕排版、逐字对齐、烧录进画面
+    best_for: [chinese_subtitle, local_post_processing]
+    inputs:
+      video_path: {type: string, required: true}
+      subtitle_path: {type: string, required: false}
+    outputs: {video: local_file_path}
+    provides:
+      flags: {chinese_subtitle_rendering: true, exact_text: true}
+    tags: [local_only, provider_free]
+    strengths: [provider_free, runs_on_local_ffmpeg]
+    pitfalls: [中文字幕需要可用的中文字体, 字幕带会占用画面高度]
+    qa: [ffprobe the result, check the subtitle band does not cover the subject]
+    requires_env: []
+    requires_commands: [ffmpeg]
+    cost_tier: free
+    capability_source: local_tool_implementation
+
+  AddBackgroundMusicTool:
+    module: custom_tools.video_processing.video_concatenate_tool
+    modality: bgm
+    provider: local
+    status: approved
+    description: 本地背景音乐混合：把用户自备或已授权的音轨混进成片，不生成音乐
+    best_for: [local_post_processing, user_supplied_audio]
+    inputs:
+      video_path: {type: string, required: true}
+      audio_path: {type: string, required: true}
+    outputs: {video: local_file_path}
+    provides:
+      flags: {licensed_or_user_provided_audio: true}
+    tags: [local_only, provider_free]
+    strengths: [provider_free, runs_on_local_ffmpeg, no music generation cost]
+    pitfalls: [音量需要人工判断, 铺底过大会盖住人声]
+    qa: [ffprobe the result, check the narration stays above the music bed]
+    requires_env: []
+    requires_commands: [ffmpeg]
+    cost_tier: free
+    capability_source: local_tool_implementation
+
+  ListSoundEffectsTool:
+    module: custom_tools.utilities.sound_effects_tool
+    modality: sfx
+    provider: local
+    status: approved
+    description: >
+      本地音效库：列出并取用 VIDEO_SOUND_EFFECTS_DIR 目录里已授权的音效。
+      目录不存在时该能力不可用。
+    best_for: [licensed_sfx, local_post_processing]
+    inputs: {}
+    outputs: {sound_effect_names: text}
+    provides:
+      flags: {licensed_or_capsule_packaged_audio: true}
+    tags: [local_only, provider_free]
+    strengths: [provider_free, no per-use license cost]
+    pitfalls: [音效库为空时无可用音效, 只能使用目录里真实存在的文件名]
+    qa: [confirm the chosen file exists in the effects directory]
+    requires_env: [VIDEO_SOUND_EFFECTS_DIR]
+    cost_tier: free
+    capability_source: local_tool_implementation
+
+  AgentBrowserCaptureCapability:
+    modality: browser_evidence
+    provider: agent_local
+    status: local_only
+    delivery: agent
+    description: >
+      由 Agent 用自己的浏览器（Playwright / Chrome DevTools MCP）采集官方来源证据。
+      仓库内没有对应工具类：证据真伪由胶囊的 source_asset_manifest 与 release_gates 验收。
+    provides:
+      flags: {official_source_capture: true, capture_timestamp: true, source_url: true}
+    tags: [agent_delivered, verifiable]
+    strengths: [real source material, traceable to a URL and a timestamp]
+    pitfalls: [需要 Agent 具备可用的浏览器工具, 不得用自绘 UI 冒充官方来源]
+    qa: [check the manifest records source_url, captured_at and sha256]
+    requires_env: []
+    cost_tier: free
+    capability_source: capsule_runtime_contract
+
+  AgentBrowserScreenRecordingCapability:
+    modality: screen_recording
+    provider: agent_local
+    status: local_only
+    delivery: agent
+    description: >
+      由 Agent 用自己的浏览器录制真实操作录屏（GitHub 仓库浏览）。
+      仓库内没有对应工具类：录屏真伪由胶囊的 screen_recording_manifest 与 release_gates 验收。
+    provides:
+      flags: {real_browser_recording: true, capture_timestamp: true, source_url: true, local_video_path: true, sha256: true}
+    tags: [agent_delivered, verifiable]
+    strengths: [real operation footage, traceable to a URL and a hash]
+    pitfalls: [不得出现地址栏/URL/二维码/登录态, 缺录屏即不可发布]
+    qa: [check the manifest records the hash and that the raw recording is preserved]
+    requires_env: []
+    cost_tier: free
+    capability_source: capsule_runtime_contract
+
+  AgentObsWindowRecordingCapability:
+    modality: screen_recording
+    provider: agent_local
+    status: local_only
+    delivery: agent
+    description: >
+      由 Agent 用原生 OBS 录制 WorkBuddy 窗口（只录目标窗口，保留 raw 文件）。
+      仓库内没有对应工具类：录屏真伪由胶囊的 screen_recording_manifest 与 release_gates 验收。
+    provides:
+      flags: {workbuddy_window_recording: true, raw_recording_preserved: true, capture_timestamp: true, local_video_path: true, sha256: true}
+    tags: [agent_delivered, verifiable]
+    strengths: [real window footage, raw recording preserved for audit]
+    pitfalls: [不得录桌面/OBS/麦克风/私聊, 缺录屏即不可发布]
+    qa: [check privacy review passed and the raw recording is preserved]
+    requires_env: []
+    cost_tier: free
+    capability_source: capsule_runtime_contract
+
+  AgentEvidenceManifestCapability:
+    modality: evidence_manifest
+    provider: agent_local
+    status: local_only
+    delivery: agent
+    description: >
+      由 Agent 在策划阶段产出 source_asset_manifest 与 factual_claim_map，
+      把每条事实主张绑到可回溯的来源素材上。仓库内没有对应工具类。
+    provides:
+      flags: {source_asset_manifest: true, factual_claim_map: true}
+    tags: [agent_delivered, verifiable]
+    strengths: [claims become traceable, unverified claims can be dropped]
+    pitfalls: [没有来源的主张必须删掉, 不能用推测填补]
+    qa: [every visible claim maps to a manifest entry]
+    requires_env: []
+    cost_tier: free
+    capability_source: capsule_runtime_contract

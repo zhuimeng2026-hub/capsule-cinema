@@ -37,7 +37,7 @@ class ReferenceImageGenerator:
     """
 
     # 定义需要使用中文提示词的引擎
-    CHINESE_PROMPT_ENGINES = {'volcengine-seedream'}
+    CHINESE_PROMPT_ENGINES = {'volcengine-seedream', 'agnes-image-2.1-flash', 'minimax-image-01'}
     # 定义需要使用英文提示词的引擎
     ENGLISH_PROMPT_ENGINES = set()
 

@@ -21,6 +21,69 @@ from .output_dir_utils import default_video_output_dir, resolve_video_output_dir
 
 DEFAULT_MINIMAX_VIDEO_BASE_URL = "https://api.minimaxi.com"
 DEFAULT_MINIMAX_H3_MODEL = "MiniMax-H3"
+# Hailuo 2.3 and the older T2V/I2V models are served by the V1 task API;
+# MiniMax-H3 is served by the V2 task API.
+MINIMAX_V1_VIDEO_MODELS = {
+    "MiniMax-Hailuo-2.3",
+    "MiniMax-Hailuo-02",
+    "T2V-01",
+    "T2V-01-Director",
+    "I2V-01",
+    "I2V-01-Director",
+}
+MINIMAX_V1_RESOLUTIONS = {"768P", "1080P"}
+MINIMAX_V1_DURATIONS = {6, 10}
+
+
+def minimax_api_version(model: str) -> str:
+    """Return the MiniMax task API that serves this model."""
+    return "v1" if str(model or "").strip() in MINIMAX_V1_VIDEO_MODELS else "v2"
+
+
+def build_minimax_v1_payload(
+    *,
+    prompt: str,
+    model: str = "MiniMax-Hailuo-2.3",
+    duration: int | str = 6,
+    resolution: str = "768P",
+    prompt_optimizer: bool = False,
+) -> dict[str, Any]:
+    """Build a MiniMax V1 video_generation request (Hailuo 2.3 and friends)."""
+
+    if not prompt.strip():
+        raise ValueError("prompt must not be empty")
+    if model not in MINIMAX_V1_VIDEO_MODELS:
+        raise ValueError(f"Unsupported MiniMax V1 model: {model}")
+    normalized_resolution = str(resolution).strip().upper()
+    if normalized_resolution not in MINIMAX_V1_RESOLUTIONS:
+        raise ValueError(f"Unsupported MiniMax V1 resolution: {resolution}")
+    try:
+        normalized_duration = int(duration)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("MiniMax V1 duration must be a whole number of seconds") from exc
+    if normalized_duration not in MINIMAX_V1_DURATIONS:
+        raise ValueError(f"MiniMax V1 duration must be one of {sorted(MINIMAX_V1_DURATIONS)}")
+    return {
+        "model": model,
+        "prompt": prompt,
+        "duration": normalized_duration,
+        "resolution": normalized_resolution,
+        "prompt_optimizer": prompt_optimizer,
+    }
+
+
+def _base_resp_error(payload: Any) -> str:
+    """MiniMax reports business failures in base_resp even on HTTP 200."""
+    if not isinstance(payload, dict):
+        return ""
+    base_resp = payload.get("base_resp")
+    if not isinstance(base_resp, dict):
+        return ""
+    code = base_resp.get("status_code")
+    message = base_resp.get("status_msg")
+    if code in (None, 0, "0"):
+        return ""
+    return f"{message or 'unknown error'} (status {code})"
 DEFAULT_OUTPUT_DIR = default_video_output_dir("minimax_h3")
 MINIMAX_H3_RATIOS = {"adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"}
 MINIMAX_H3_RESOLUTION = "2K"
@@ -256,6 +319,27 @@ def _task_video_url(task: dict[str, Any]) -> str:
     return value if isinstance(value, str) and value.startswith(("https://", "http://")) else ""
 
 
+def _v1_file_download_url(
+    task: dict[str, Any], base_url: str, api_key: str, timeout: int
+) -> str:
+    """Resolve a V1 task's file_id into a download URL."""
+    file_id = str(task.get("file_id") or "").strip()
+    if not file_id:
+        return ""
+    response = requests.get(
+        f"{base_url}/v1/files/retrieve",
+        headers={"Authorization": f"Bearer {api_key}"},
+        params={"file_id": file_id},
+        timeout=timeout,
+    )
+    if response.status_code >= 400:
+        return ""
+    payload = response.json()
+    file_record = payload.get("file") if isinstance(payload, dict) else None
+    url = file_record.get("download_url") if isinstance(file_record, dict) else ""
+    return url if isinstance(url, str) and url.startswith(("https://", "http://")) else ""
+
+
 def _error_detail(response: requests.Response) -> tuple[str, str]:
     try:
         payload = response.json()
@@ -295,11 +379,26 @@ class MiniMaxH3VideoGeneratorTool(BaseTool):
     name: str = "MiniMax H3 2K video generator"
     description: str = "Generate official MiniMax H3 V2 2K videos and download expiring results locally."
     args_schema: Type[BaseModel] = MiniMaxH3VideoSchema
+    default_model: str = DEFAULT_MINIMAX_H3_MODEL
+
+    def _model(self) -> str:
+        """The model this tool submits; the env var overrides the class default."""
+        return os.getenv("MINIMAX_VIDEO_MODEL") or self.default_model
 
     def preflight(self, params: dict[str, Any]) -> dict[str, Any]:
         """What this tool would send for a job, without sending it."""
+        model = self._model()
+        if minimax_api_version(model) == "v1":
+            payload = build_minimax_v1_payload(
+                prompt=params.get("prompt") or "",
+                model=model,
+                duration=params.get("duration") or 6,
+                resolution=params.get("resolution") or "768P",
+            )
+            return {"resolution": payload.get("resolution"), "duration": payload.get("duration")}
         payload = build_minimax_h3_payload(
             prompt=params.get("prompt") or "",
+            model=model,
             generation_type=params.get("generation_type") or "text_to_video",
             image_path=params.get("image_path"),
             image_paths=params.get("image_paths"),
@@ -345,9 +444,9 @@ class MiniMaxH3VideoGeneratorTool(BaseTool):
         if extra:
             unsupported = sorted(name for name, value in extra.items() if value is not None)
             if unsupported:
-                return {"success": False, "error": "MiniMax H3 does not support: " + ", ".join(unsupported)}
+                return {"success": False, "error": "MiniMax video does not support: " + ", ".join(unsupported)}
 
-        model = os.getenv("MINIMAX_VIDEO_MODEL") or DEFAULT_MINIMAX_H3_MODEL
+        model = self._model()
         base_url = (os.getenv("MINIMAX_VIDEO_BASE_URL") or DEFAULT_MINIMAX_VIDEO_BASE_URL).rstrip("/")
         task_id = str(resume_task_id or "")
         stage = "query" if task_id else "submit"
@@ -364,27 +463,36 @@ class MiniMaxH3VideoGeneratorTool(BaseTool):
             else:
                 resolved_image_paths = _unique(resolved_image_paths + legacy_images)
 
-            payload = build_minimax_h3_payload(
-                prompt=prompt,
-                model=model,
-                generation_type=generation_type,
-                image_path=image_path,
-                image_paths=resolved_image_paths,
-                first_frame_path=first_frame_path,
-                last_frame_path=last_frame_path,
-                video_paths=video_paths,
-                audio_paths=audio_paths,
-                ratio=ratio or aspect_ratio,
-                resolution=resolution,
-                duration=duration,
-                callback_url=callback_url,
-                aigc_watermark=aigc_watermark,
-            )
+            api_version = minimax_api_version(model)
+            if api_version == "v1":
+                payload = build_minimax_v1_payload(
+                    prompt=prompt,
+                    model=model,
+                    duration=duration if str(duration).strip() in {str(value) for value in MINIMAX_V1_DURATIONS} else 6,
+                    resolution=resolution if str(resolution).upper() in MINIMAX_V1_RESOLUTIONS else "768P",
+                )
+            else:
+                payload = build_minimax_h3_payload(
+                    prompt=prompt,
+                    model=model,
+                    generation_type=generation_type,
+                    image_path=image_path,
+                    image_paths=resolved_image_paths,
+                    first_frame_path=first_frame_path,
+                    last_frame_path=last_frame_path,
+                    video_paths=video_paths,
+                    audio_paths=audio_paths,
+                    ratio=ratio or aspect_ratio,
+                    resolution=resolution,
+                    duration=duration,
+                    callback_url=callback_url,
+                    aigc_watermark=aigc_watermark,
+                )
             headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
             timeout = max(1, int(os.getenv("MINIMAX_VIDEO_TIMEOUT_SECONDS", "300")))
             if not task_id:
                 created = requests.post(
-                    f"{base_url}/v2/video_generation",
+                    f"{base_url}/{api_version}/video_generation",
                     headers=headers,
                     json=payload,
                     timeout=timeout,
@@ -394,14 +502,21 @@ class MiniMaxH3VideoGeneratorTool(BaseTool):
                     suffix = f" ({error_code})" if error_code else ""
                     return {
                         "success": False,
-                        "error": f"MiniMax H3 video request failed: HTTP {created.status_code}{suffix}",
+                        "error": f"MiniMax video request failed: HTTP {created.status_code}{suffix}",
                         "provider_error_code": error_code or None,
                         "provider_error_message": message or None,
                     }
                 created_payload = created.json()
+                provider_error = _base_resp_error(created_payload)
+                if provider_error:
+                    return {
+                        "success": False,
+                        "error": f"MiniMax video request failed: {provider_error}",
+                        "provider_error_message": provider_error,
+                    }
                 task_id = str(created_payload.get("task_id") or "") if isinstance(created_payload, dict) else ""
                 if not task_id:
-                    return {"success": False, "error": "MiniMax H3 response did not contain task_id"}
+                    return {"success": False, "error": "MiniMax response did not contain task_id"}
                 if on_task_id:
                     on_task_id(task_id)
                 stage = "query"
@@ -411,43 +526,59 @@ class MiniMaxH3VideoGeneratorTool(BaseTool):
             status = "queued"
             video_url = ""
             while time.monotonic() - started <= max(1, int(max_wait)):
-                queried = retry_transient(lambda: requests.get(
-                    f"{base_url}/v2/query/video_generation/{task_id}",
-                    headers={"Authorization": f"Bearer {api_key}"},
-                    timeout=timeout,
-                ))
+                if api_version == "v1":
+                    queried = retry_transient(lambda: requests.get(
+                        f"{base_url}/v1/query/video_generation",
+                        headers={"Authorization": f"Bearer {api_key}"},
+                        params={"task_id": task_id},
+                        timeout=timeout,
+                    ))
+                else:
+                    queried = retry_transient(lambda: requests.get(
+                        f"{base_url}/v2/query/video_generation/{task_id}",
+                        headers={"Authorization": f"Bearer {api_key}"},
+                        timeout=timeout,
+                    ))
                 if queried.status_code >= 400:
                     error_code, message = _error_detail(queried)
                     suffix = f" ({error_code})" if error_code else ""
                     return {
                         "success": False,
-                        "error": f"MiniMax H3 task query failed: HTTP {queried.status_code}{suffix}",
+                        "error": f"MiniMax task query failed: HTTP {queried.status_code}{suffix}",
                         "provider_error_code": error_code or None,
                         "provider_error_message": message or None,
                         "task_id": task_id,
                     }
                 task = _task_from_response(queried.json())
                 status = str(task.get("status") or "").lower()
-                video_url = _task_video_url(task)
-                if status in _TERMINAL_FAILURE_STATES:
+                if api_version == "v1":
+                    # V1 reports "Success"/"Fail"; the file lives behind file_id.
+                    video_url = _v1_file_download_url(task, base_url, api_key, timeout)
+                    succeeded = status in {"success", "succeeded"}
+                    failed = status in {"fail", "failed"}
+                else:
+                    video_url = _task_video_url(task)
+                    succeeded = status == "succeeded"
+                    failed = status in _TERMINAL_FAILURE_STATES
+                if failed:
                     error_code, message = _task_error(task)
                     suffix = f" ({error_code})" if error_code else ""
                     return {
                         "success": False,
-                        "error": f"MiniMax H3 task ended with status {status}{suffix}",
+                        "error": f"MiniMax task ended with status {status}{suffix}",
                         "provider_error_code": error_code or None,
                         "provider_error_message": message or None,
                         "task_id": task_id,
                     }
-                if status == "succeeded":
+                if succeeded:
                     break
                 time.sleep(max(1, int(poll_interval)))
-            if status != "succeeded" or not video_url:
+            if status not in {"success", "succeeded"} or not video_url:
                 return {
                     "success": False,
-                    "error": f"MiniMax H3 task timed out or returned no video (status={status or 'unknown'})",
+                    "error": f"MiniMax task timed out or returned no video (status={status or 'unknown'})",
                     "task_id": task_id,
-                    "resumable": status != "succeeded",
+                    "resumable": status not in {"success", "succeeded"},
                 }
 
             resolved_dir = resolve_video_output_dir(output_dir, output_path, DEFAULT_OUTPUT_DIR, ())
@@ -466,9 +597,9 @@ class MiniMaxH3VideoGeneratorTool(BaseTool):
                 "task_id": task_id,
                 "output_path": str(destination),
                 "generation_type": generation_type,
-                "resolution": task.get("resolution") or payload["resolution"],
-                "ratio": task.get("ratio") or payload["ratio"],
-                "duration": task.get("duration") if task.get("duration") is not None else payload["duration"],
+                "resolution": task.get("resolution") or payload.get("resolution"),
+                "ratio": task.get("ratio") or payload.get("ratio"),
+                "duration": task.get("duration") if task.get("duration") is not None else payload.get("duration"),
                 "usage": usage,
             }
         except ValueError as exc:
@@ -487,9 +618,57 @@ class MiniMaxH3VideoGeneratorTool(BaseTool):
             }
 
 
+class MiniMaxHailuo23VideoGeneratorTool(MiniMaxH3VideoGeneratorTool):
+    """Hailuo 2.3 on the official MiniMax V1 task API.
+
+    V1 differs from H3's V2 in more than the URL: it only generates from text,
+    only accepts 6 or 10 second durations, caps resolution at 1080P, and
+    returns the finished file behind a file_id instead of a direct URL.
+    """
+
+    name: str = "MiniMax Hailuo 2.3 video generator"
+    description: str = (
+        "Generate official MiniMax Hailuo 2.3 (V1) videos and download expiring results locally."
+    )
+    default_model: str = "MiniMax-Hailuo-2.3"
+
+    def _run(
+        self,
+        prompt: str,
+        generation_type: str = "text_to_video",
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        if generation_type != "text_to_video":
+            return {
+                "success": False,
+                "error": "MiniMax Hailuo 2.3 supports text_to_video only",
+            }
+        for field_name in ("image_path", "first_frame_path", "last_frame_path", "video_paths", "audio_paths"):
+            value = kwargs.get(field_name)
+            if value:
+                return {
+                    "success": False,
+                    "error": f"MiniMax Hailuo 2.3 does not support references: {field_name}",
+                }
+        kwargs.pop("image_path", None)
+        kwargs.pop("first_frame_path", None)
+        kwargs.pop("last_frame_path", None)
+        kwargs.pop("start_image_path", None)
+        kwargs.pop("end_image_path", None)
+        kwargs.pop("images", None)
+        kwargs.pop("image_paths", None)
+        kwargs.pop("video_paths", None)
+        kwargs.pop("audio_paths", None)
+        kwargs.pop("callback_url", None)
+        return super()._run(prompt=prompt, generation_type="text_to_video", **kwargs)
+
+
 __all__ = [
     "MiniMaxH3VideoGeneratorTool",
     "MiniMaxH3VideoSchema",
+    "MiniMaxHailuo23VideoGeneratorTool",
     "build_minimax_h3_content",
     "build_minimax_h3_payload",
+    "build_minimax_v1_payload",
+    "minimax_api_version",
 ]

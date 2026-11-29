@@ -1,0 +1,49 @@
+# capabilities.yaml 迁移映射
+#
+# 每个版本升级都要在这里说明：新增了哪些模态/能力、哪些取值被废弃或改名。
+# 胶囊与工具库都锚定 capabilities.yaml 的 version，升级时三处必须锁步：
+#   lib/config/capabilities.yaml            (version)
+#   lib/config/tool_capabilities.yaml       (capabilities_version)
+#   lib/config/voice_catalog.yaml           (capabilities_version)
+
+from: 1
+to: 2
+summary: 新增 assembly 与 qa 两个本地模态，让本地 ffmpeg 装配与质检链路能被胶囊角色解析到。
+
+added_modalities:
+  assembly:
+    flags: [concat, trim, normalize_duration, normalize_dimensions, audio_mix, vertical_canvas]
+    tags: [local_only, provider_free]
+    note: >
+      本地 ffmpeg 装配链路。胶囊的 assembly 角色此前没有任何工具条目，
+      resolve_role 只能返回 blocked，doctor 因此永远把装配判为不可用。
+  qa:
+    flags: [ffprobe, decode_check, contact_sheet, identity_review, visible_copy_review]
+    tags: [local_only, provider_free]
+    note: >
+      本地质检链路。contact_sheet 由 exact_paid_capsules / render_* 的抽帧拼版产出，
+      identity_review 与 visible_copy_review 由 validate_visual_consistency 与
+      visible_copy_lint 产出。
+
+removed_modalities: []
+renamed_flags: {}
+removed_flags: []
+unchanged:
+  - image
+  - video
+  - voice
+  - music
+  - lip_sync
+  - action_transfer
+  - video_analysis
+
+tool_side:
+  - lib/config/tool_capabilities.yaml 追加 ConcatenateVideosTool (modality: assembly)
+  - lib/config/tool_capabilities.yaml 追加 VideoQualityCheckerTool (modality: qa)
+  - 两个条目都用 requires_commands 声明依赖 ffmpeg / ffprobe，本机没有就不算可用。
+
+notes:
+  - >
+    本地工具没有 API key 可等，唯一诚实的可用信号是二进制本身。
+    resolver 新增 requires_commands 支持：缺命令时角色判 blocked，
+    并在 missing 里直接报出缺哪个命令，而不是等到渲染阶段才炸。

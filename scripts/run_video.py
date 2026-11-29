@@ -341,7 +341,7 @@ def main():
     parser.add_argument("--background_music_path", default=None, help="自定义 BGM 路径")
     parser.add_argument("--bgm_volume", type=float, default=None, help="BGM 音量；不传则使用 AI 选择的音量")
     parser.add_argument("--voice_volume", type=float, default=1.5, help="配音音量，默认 1.5")
-    parser.add_argument("--image_engine", default=None, help="图片引擎：volcengine-seedream 或本地覆盖层引擎")
+    parser.add_argument("--image_engine", default=None, help="图片引擎：volcengine-seedream、agnes-image-2.1-flash、minimax-image-01 或本地覆盖层引擎")
     parser.add_argument(
         "--video_engine",
         default=None,

@@ -36,6 +36,7 @@ class RolePlan:
     missing: list[str] = field(default_factory=list)
     directive: ExecutionDirective | None = None
     degraded: list[str] = field(default_factory=list)
+    delivery: str = ""  # "" = tool-backed, "agent" = the Agent performs this step itself
 
 
 @dataclass
@@ -96,6 +97,7 @@ def run_preflight(capsule: dict, tools: dict, available_env: set[str]) -> Prefli
             validated_with=role.get("validated_with"),
             requires=list(role.get("requires", [])),
             missing=res.missing,
+            delivery=str((tools.get(res.selected) or {}).get("delivery") or role.get("delivery") or ""),
         )
 
         if res.status == "blocked":
@@ -149,6 +151,7 @@ def to_report(pf: Preflight) -> dict:
                 "fallback": plan.fallback,
                 "missing": plan.missing,
                 "degraded": plan.degraded,
+                "delivery": plan.delivery,
                 "notes": (plan.directive.notes if plan.directive else []),
             }
             for name, plan in pf.roles.items()
@@ -167,6 +170,7 @@ def to_execution_plan(pf: Preflight, capsule: dict) -> dict:
                 "selected": plan.selected,
                 "status": plan.status,
                 "requires": plan.requires,
+                "delivery": plan.delivery,
                 "directive": _directive_dict(plan.directive),
             }
             for name, plan in pf.roles.items()

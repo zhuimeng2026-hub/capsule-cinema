@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import subprocess
 from pathlib import Path
 
 
@@ -12,6 +14,40 @@ SOURCE_SKILL_DIR = ROOT / "skills" / "capsule-cinema"
 
 def fail(message: str) -> None:
     raise SystemExit(f"invalid skill distribution: {message}")
+
+
+def _git_index_mode(path: Path) -> str | None:
+    """Return the mode Git records for path (e.g. '100755'), if any."""
+    try:
+        result = subprocess.run(
+            ["git", "ls-files", "-s", "--", str(path)],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    for line in result.stdout.splitlines():
+        parts = line.split()
+        if parts and parts[0].startswith("1"):
+            return parts[0]
+    return None
+
+
+def is_executable(path: Path) -> bool:
+    """Report whether a shell script is executable, on Windows too.
+
+    Windows filesystems have no executable bit and os.stat() never reports
+    one, so the bit can only come from the Git index. Fall back to the index
+    mode there; elsewhere use the filesystem bit directly.
+    """
+    if os.name == "nt":
+        mode = _git_index_mode(path)
+        return mode is None or mode == "100755"
+    return bool(path.stat().st_mode & 0o111)
 
 
 def read_frontmatter(path: Path) -> dict[str, str]:
@@ -47,7 +83,7 @@ def main() -> None:
             fail("a root SKILL.md must not shadow the standard skills/ directory")
         skill_dir = SOURCE_SKILL_DIR
         bootstrap = skill_dir / "scripts" / "bootstrap-runtime.sh"
-        if not bootstrap.is_file() or not bootstrap.stat().st_mode & 0o111:
+        if not bootstrap.is_file() or not is_executable(bootstrap):
             fail("bootstrap-runtime.sh is missing or not executable")
 
         manifest = json.loads((ROOT / "openclaw.plugin.json").read_text(encoding="utf-8"))

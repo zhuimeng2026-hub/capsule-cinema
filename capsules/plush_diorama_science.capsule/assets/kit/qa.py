@@ -93,6 +93,15 @@ def ff(args):
     return subprocess.run(["ffmpeg", "-hide_banner", "-nostats", *args], capture_output=True, text=True).stderr
 
 
+def _fps_mode(mode="passthrough"):
+    """FFmpeg 5+ 用 -fps_mode，FFmpeg 7 之后 -vsync 已被移除。"""
+    try:
+        out = subprocess.run(["ffmpeg", "-hide_banner", "-h", "full"], capture_output=True, text=True).stdout
+    except Exception:
+        out = ""
+    return ["-fps_mode", mode] if "-fps_mode" in out else ["-vsync", mode]
+
+
 def pcm(path, sr=16000):
     raw = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(path), "-f", "f32le", "-ac", "1", "-ar", str(sr),
                                    "-"])
@@ -148,7 +157,7 @@ def cmd_probe(video):
     if ref.exists():
         tmp = QA / "probe_decode.png"
         ff(["-y", "-i", str(video), "-vf", f"select=eq(n\\,{g}),scale=in_color_matrix=bt709:in_range=tv:out_range=full:"
-            "flags=accurate_rnd+full_chroma_int,format=rgb24", "-vsync", "0", "-frames:v", "1", str(tmp)])
+            "flags=accurate_rnd+full_chroma_int,format=rgb24", *_fps_mode("passthrough"), "-frames:v", "1", str(tmp)])
         d = np.asarray(Image.open(tmp).convert("RGB"), np.float32) - np.asarray(Image.open(ref).convert("RGB"), np.float32)
         print(f"第 {g} 帧按 bt709 解码 vs 合成帧：平均差 {d.reshape(-1, 3).mean(0).round(2)}  MAE {np.abs(d).mean():.2f}")
         tmp.unlink()

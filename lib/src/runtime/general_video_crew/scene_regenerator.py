@@ -53,10 +53,24 @@ def save_storyboard(workspace_dir: Path, data: dict) -> None:
 
 
 def image_extension_for_engine(engine: str) -> str:
+    """Return the file extension an image engine actually writes.
+
+    The extension has to match the bytes: every approved image engine returns
+    PNG, and writing PNG content under a .jpg name makes later QA disagree
+    with the file it is inspecting.
+    """
     normalized = (engine or "volcengine-seedream").strip()
-    if normalized == "volcengine-seedream":
-        return "png"
-    return "jpg"
+    try:
+        from src.config_registry import load_tool_registry
+
+        for record in load_tool_registry().values():
+            if not isinstance(record, dict) or record.get("category") != "image_generation":
+                continue
+            if record.get("runtime_engine") == normalized:
+                return str(record.get("image_format") or "png").lstrip(".").lower()
+    except Exception:  # noqa: BLE001 - a missing registry must not stop regeneration
+        pass
+    return "png"
 
 
 def _artifact_subroot(workspace_dir: Path) -> Path:

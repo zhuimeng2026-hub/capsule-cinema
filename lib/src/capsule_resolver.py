@@ -6,6 +6,7 @@ set of locally available env keys, pick an ordered candidate chain.
 
 from __future__ import annotations
 
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -42,6 +43,20 @@ def _env_available(tool: dict, available_env: set[str]) -> bool:
     if not required_groups:
         return True
     return any(all(key in available_env for key in group) for group in required_groups)
+
+
+def _commands_available(tool: dict) -> tuple[bool, list[str]]:
+    """Check the local binaries a tool needs (ffmpeg, ffprobe, ...).
+
+    A local tool has no API key to wait for, so the only honest availability
+    signal is the binary itself. Reporting it as available on a machine
+    without ffmpeg would move the failure from preflight to the render.
+    """
+    required = [str(name) for name in (tool.get("requires_commands") or [])]
+    if not required:
+        return True, []
+    missing = [name for name in required if shutil.which(name) is None]
+    return not missing, missing
 
 
 def _selectable(tool: dict) -> bool:
@@ -94,6 +109,18 @@ def _missing_requirements(role: dict, pool: list[dict]) -> list[str]:
     return missing
 
 
+def _missing_commands(role: dict, pool: list[dict]) -> list[str]:
+    """Local binaries that the role's candidate tools need but do not have."""
+    missing: list[str] = []
+    for tool in pool:
+        if not _satisfies(tool, role):
+            continue
+        available, absent = _commands_available(tool)
+        if not available:
+            missing.extend(absent)
+    return sorted(set(missing))
+
+
 def resolve_role(role: dict, tools: dict, available_env: set[str]) -> RoleResolution:
     modality = role.get("modality")
     pool = [
@@ -109,6 +136,7 @@ def resolve_role(role: dict, tools: dict, available_env: set[str]) -> RoleResolu
         if tool.get("modality") == modality
         and _selectable(tool)
         and _env_available(tool, available_env)
+        and _commands_available(tool)[0]
         and _satisfies(tool, role)
     ]
 
@@ -116,7 +144,7 @@ def resolve_role(role: dict, tools: dict, available_env: set[str]) -> RoleResolu
         return RoleResolution(
             selected=None,
             status="blocked",
-            missing=_missing_requirements(role, pool),
+            missing=_missing_requirements(role, pool) + _missing_commands(role, pool),
         )
 
     validated_with = role.get("validated_with")

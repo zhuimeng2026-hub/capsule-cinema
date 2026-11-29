@@ -9,7 +9,7 @@
 #   - flags：布尔能力（有/无）。enums：枚举能力（取值之一）。
 #     limits：数值/列表约束（硬过滤用）。tags：软性特征（打分用）。
 
-version: 1
+version: 3
 
 # ──────────────────────────────────────────────────────────────
 # 各模态能力维度
@@ -46,6 +46,8 @@ modalities:
       image_to_video: 图生视频
       first_last_frame: 首尾帧转场
       native_audio: 原生音频（可生成人声/音效/音乐）
+      character_reference: 角色参考图一致性（用角色参考板约束画面）
+      h3_native_speech: H3 工作流原生语音（对白随视频一起生成）
     enums:
       emotion_expressiveness:   # 情绪表现力
         - low
@@ -64,6 +66,8 @@ modalities:
       - ecommerce              # 电商商品展示
 
   voice:                       # TTS。具体 voice 在 voice_catalog.yaml，此处只定义维度
+    flags:
+      mandarin_tts: 普通话合成
     enums:
       lang:
         - zh-CN
@@ -107,6 +111,80 @@ modalities:
       single_person: 单人动作迁移
       multi_person: 多人动作迁移
       dance: 舞蹈迁移
+
+  assembly:                    # 本地装配（ffmpeg），不需要任何云渠道
+    flags:
+      concat: 多片段顺序拼接
+      trim: 片段裁剪
+      normalize_duration: 时长归一
+      normalize_dimensions: 分辨率归一
+      audio_mix: 音轨混合
+      vertical_canvas: 竖版画布对齐
+    tags:
+      - local_only           # 本机执行，不调用计费渠道
+      - provider_free
+
+  qa:                          # 本地质检（ffmpeg / ffprobe）
+    flags:
+      ffprobe: 容器与流信息探测
+      decode_check: 解码可用性检查
+      contact_sheet: 联系表抽帧拼版
+      identity_review: 角色一致性复核
+      visible_copy_review: 画面文案复核
+    tags:
+      - local_only           # 本机执行，不调用计费渠道
+      - provider_free
+
+  subtitles:                   # 本地字幕渲染
+    flags:
+      chinese_subtitle_rendering: 中文字幕排版与烧录
+      exact_text: 逐字对齐原文
+    tags:
+      - local_only
+      - provider_free
+
+  bgm:                         # 背景音乐（本地素材）
+    flags:
+      licensed_or_user_provided_audio: 有授权或用户自备的音频
+    tags:
+      - local_only
+      - provider_free
+
+  sfx:                         # 音效（本地素材库）
+    flags:
+      licensed_or_capsule_packaged_audio: 音效库内已授权的音效
+    tags:
+      - local_only
+      - provider_free
+
+  browser_evidence:            # 官方来源取证
+    flags:
+      official_source_capture: 官方来源截图
+      capture_timestamp: 采集时间戳
+      source_url: 来源 URL
+    tags:
+      - agent_delivered       # 由 Agent 用自己的浏览器采集，仓库内无工具
+      - verifiable
+
+  screen_recording:            # 真实操作录屏
+    flags:
+      real_browser_recording: 真实浏览器操作录屏
+      workbuddy_window_recording: 原生窗口录制
+      raw_recording_preserved: 保留原始未剪录屏
+      capture_timestamp: 采集时间戳
+      local_video_path: 本地视频路径
+      sha256: 文件校验和
+    tags:
+      - agent_delivered       # 由 Agent 用自己的浏览器/OBS 录制，仓库内无工具
+      - verifiable
+
+  evidence_manifest:           # 证据清单与主张映射
+    flags:
+      source_asset_manifest: 来源素材清单
+      factual_claim_map: 事实主张映射表
+    tags:
+      - agent_delivered       # 由 Agent 在策划阶段产出，仓库内无工具
+      - verifiable
 
   video_analysis:
     flags:

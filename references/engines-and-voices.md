@@ -6,9 +6,11 @@
 | --- | --- | --- | --- |
 | `volcengine-seedream` | `VolcengineImageGeneratorTool` | official Volcengine Ark | Seedream 5.0 Pro text/single/multi-reference image generation |
 | `agnes-image-2.1-flash` | `AgnesImageGeneratorTool` | official Agnes API | optional free-tier text-to-image; user-owned key required |
+| `minimax-image-01` | `MiniMaxImageGeneratorTool` | official MiniMax | image-01 text-to-image; a local reference image can be bound as a character subject reference |
 | seedance2.0 | `Seedance20VideoGeneratorTool` | official Volcengine Ark | Seedance 2.0 text, first/last-frame, and multimodal video generation |
 | `seedance2.5` (explicit only) | `Seedance25VideoGeneratorTool` | official Volcengine Ark | 4-30 s, multi-shot, up to 30 image / 10 video / 10 audio references; used only when a caller names it, never as an automatic fallback |
 | `minimax-h3` | `MiniMaxH3VideoGeneratorTool` | official MiniMax | H3/Hailuo-03 text, first/last-frame, and multimodal 2K video generation |
+| `minimax-hailuo-2.3` (explicit only) | `MiniMaxHailuo23VideoGeneratorTool` | official MiniMax | Hailuo 2.3 on the V1 task API; text-to-video only, 6 or 10 second clips, up to 1080P; use it to spend a separate Hailuo quota pool |
 | direct tool only | `AgnesVideoGeneratorTool` | official Agnes API | optional free-tier short text-to-video; not a full `run_video.py` image-to-video engine |
 
 The built-in official model defaults are `doubao-seedream-5-0-pro-260628` and
