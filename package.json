@@ -33,5 +33,8 @@
     "@openclaw/skill-sdk": {
       "optional": true
     }
+  },
+  "dependencies": {
+    "capsule-cinema": "file:"
   }
 }

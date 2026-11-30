@@ -82,6 +82,18 @@ failures += run(
   [join("scripts", "validate_skill_distribution.py")],
   "validate skill distribution"
 );
+failures += run(
+  python,
+  [join("scripts", "mcp_server.py"), "--check"],
+  "mcp server startup"
+);
+// The MCP suite drives the real protocol over stdio. It is skipped, not
+// failed, when the MCP SDK is absent so a slim install still passes.
+failures += run(
+  python,
+  [join("scripts", "test_mcp_server.py")],
+  "mcp server protocol"
+);
 
 if (failures) {
   console.error(`${failures} check(s) failed.`);

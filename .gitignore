@@ -353,3 +353,4 @@ __marimo__/
 
 !capsules/industry_workflow_explainer.capsule/
 !capsules/industry_workflow_explainer.capsule/**
+node_modules/

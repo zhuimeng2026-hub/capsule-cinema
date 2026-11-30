@@ -200,6 +200,44 @@ https://github.com/JuneYaooo/capsule-cinema
 
 </details>
 
+## 用 MCP 接入别的智能体
+
+Capsule Cinema 内置一个 stdio 传输的 **MCP 服务器**，任何支持 MCP 的客户端（Claude Desktop、Cursor、WorkBuddy、Claude Code、Codex 等）都能直接调用本地这台视频工作室。
+
+暴露 11 个工具，从只读探查到完整生产：
+
+| 工具 | 作用 | 花钱 |
+| --- | --- | --- |
+| `check_environment` | 运行环境、已配渠道、当前可走的路线 | 否 |
+| `list_capsules` / `show_capsule` | 浏览配方、读懂它的输入契约与适用边界 | 否 |
+| `doctor_capsule` | 诊断配方在本机能否跑 | 否 |
+| `list_providers` | 供应商与各自解锁的能力 | 否 |
+| `plan_capsule` | 校验请求并预览生产计划 | 否 |
+| `produce_capsule` / `produce_video` | 真正生产视频 | **可能** |
+| `repair_scene` | 定向重生成单个分镜 | **可能** |
+| `reassemble_workspace` | 修完后重新合成成片 | 否 |
+| `inspect_workspace` | 查看既有运行的产物、QA、发布检查点 | 否 |
+
+```bash
+python3.12 scripts/mcp_server.py --check   # 验证能起来
+python3.12 scripts/mcp_server.py           # 以 stdio 服务运行
+```
+
+客户端配置（WorkBuddy 的 `~/.workbuddy/mcp.json`、Claude Desktop 的 `claude_desktop_config.json`、Cursor 的 `~/.cursor/mcp.json` 等）统一是这一份：
+
+```json
+{
+  "mcpServers": {
+    "capsule-cinema": {
+      "command": "python3.12",
+      "args": ["/absolute/path/to/capsule-cinema/scripts/mcp_server.py"]
+    }
+  }
+}
+```
+
+各客户端的完整配置、密钥位置、智能体推荐工作流见 [`docs/mcp.md`](docs/mcp.md)。
+
 ## 和 rea-video 一起用
 
 [rea-video](https://github.com/JuneYaooo/rea-video) 负责**看懂一条视频**，Capsule Cinema 负责**把它做出来，并验收做得像不像**。两者通过 [VIDEO.md](https://github.com/videomd/videomd) 拆解包衔接。
