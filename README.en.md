@@ -208,6 +208,44 @@ Run `python3.12 scripts/quickstart.py --lang en` in the install directory. It li
 
 </details>
 
+## Connect it to other agents over MCP
+
+Capsule Cinema ships a stdio **MCP server**, so any MCP-capable client (Claude Desktop, Cursor, WorkBuddy, Claude Code, Codex, ...) can call this local video studio directly.
+
+It exposes 11 tools, from read-only discovery to full production:
+
+| Tool | Purpose | Costs money |
+| --- | --- | --- |
+| `check_environment` | Runtime, configured providers, routes open right now | No |
+| `list_capsules` / `show_capsule` | Browse recipes and read their input contract | No |
+| `doctor_capsule` | Diagnose whether a recipe runs on this machine | No |
+| `list_providers` | Providers and the capabilities each unlocks | No |
+| `plan_capsule` | Validate a request and preview the production plan | No |
+| `produce_capsule` / `produce_video` | Produce the video | **Possibly** |
+| `repair_scene` | Regenerate a single scene | **Possibly** |
+| `reassemble_workspace` | Reassemble the repaired workspace into a final video | No |
+| `inspect_workspace` | Artifacts, QA, and release checkpoint of a past run | No |
+
+```bash
+python3.12 scripts/mcp_server.py --check   # verify it starts
+python3.12 scripts/mcp_server.py           # serve over stdio
+```
+
+The client config is the same shape everywhere (WorkBuddy's `~/.workbuddy/mcp.json`, Claude Desktop's `claude_desktop_config.json`, Cursor's `~/.cursor/mcp.json`, ...):
+
+```json
+{
+  "mcpServers": {
+    "capsule-cinema": {
+      "command": "python3.12",
+      "args": ["/absolute/path/to/capsule-cinema/scripts/mcp_server.py"]
+    }
+  }
+}
+```
+
+Per-client setup, credential placement, and the recommended agent workflow live in [`docs/mcp.md`](docs/mcp.md).
+
 ## Use it with rea-video
 
 [rea-video](https://github.com/JuneYaooo/rea-video) **works out how a video was made**. Capsule Cinema **makes your version and checks how closely it matches**. They connect through a [VIDEO.md](https://github.com/videomd/videomd) breakdown package.

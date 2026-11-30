@@ -95,6 +95,7 @@ Run commands from `CAPSULE_CINEMA_ROOT` with `PYTHONPATH=lib` where shown.
 | Task | Entry point |
 | --- | --- |
 | Check what works on this machine | `python3.12 scripts/quickstart.py` |
+| Serve this runtime over MCP to another agent | `python3.12 scripts/mcp_server.py` (stdio; see `docs/mcp.md`) |
 | List and inspect capsules | `python3.12 scripts/capsule.py list` |
 | Generate a full video | `PYTHONPATH=lib python3.12 scripts/run_video.py` |
 | Generate only a storyboard | `PYTHONPATH=lib python3.12 scripts/run_video.py --storyboard_only` |
