@@ -2,6 +2,10 @@
 
 > 交给 cnb.cool 的 NPC bot 执行。**先读完整篇再动手**，不要跳过「约束」段。
 > 本文只定义任务与验收，bot 按任务顺序执行，每完成一个任务 commit 一次。
+>
+> ⚠️ **两条铁律（§1.7 / §1.8）**：① 开工前先自检/开通所需权限，权限不足不得假装完成；
+> ② 每个任务 commit 后必须 `git push` 回 `cnb main`，**未推送视为未完成**。
+> 2026-12-04 已踩过「报已完成但只在自己工作区 commit、没推远端」的坑。
 
 ## 0. 元信息
 
@@ -21,6 +25,8 @@
 4. **ffmpeg 必须用完整版**：`C:\tools\ffmpeg\ffmpeg.exe`（N-126826）。PATH 里的 `C:\Users\huawei\bin\ffmpeg.BAT` 是 Remotion 裁剪版，缺 `rawvideo`/`drawtext`，会报误导性错误。
 5. **本地只做冒烟**：导入模块、打一两个关键接口、跑单文件用例即可。**全量 pytest 交 CI（CNB `.cnb.yml` 门禁）**，本地不跑。
 6. 每个任务单独 commit，commit message 用 `fix:` / `feat:` 前缀，不要 `--no-verify`。
+7. **执行前先自检/开通权限**：开工前确认 NPC 对目标仓库具备所需权限（读代码 `repo-code:r`、写入 `repo-code:w`、评论 `repo-notes:rw`、推送到目标分支）。权限不足必须先自行在 CNB 后台开通/确认，或在 issue 明确回报「缺哪项权限、需要谁开通」并停止；**不得在权限缺失时"假装完成"**（调用方令牌 scope 与 NPC 自身权限是两套，人的令牌能读写 issue 不代表 NPC 能读代码或 push）。
+8. **完成的定义 = 推送到远端**：本地 commit / 工作区改动**不算完成**。每个任务 commit 后必须 `git push` 回 `cnb main`（或开 PR），并在 issue 回报 commit hash + 远端 commit / PR 链接，调用方以远端实际可见为验收依据。**未推送一律视为未完成**，不得以「已 commit / 冒烟通过 / 已执行完」宣称完成；git-ignored 文件（如 `local-channels/` overlay）须单列交付方式（贴全文 / 另附文件），不能拿"进不了 git"当不推送的借口。
 
 ## 2. 背景事实（bot 据此理解，不要重复调研）
 
