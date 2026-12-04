@@ -25,8 +25,15 @@
 4. **ffmpeg 必须用完整版**：`C:\tools\ffmpeg\ffmpeg.exe`（N-126826）。PATH 里的 `C:\Users\huawei\bin\ffmpeg.BAT` 是 Remotion 裁剪版，缺 `rawvideo`/`drawtext`，会报误导性错误。
 5. **本地只做冒烟**：导入模块、打一两个关键接口、跑单文件用例即可。**全量 pytest 交 CI（CNB `.cnb.yml` 门禁）**，本地不跑。
 6. 每个任务单独 commit，commit message 用 `fix:` / `feat:` 前缀，不要 `--no-verify`。
-7. **执行前先自检/开通权限**：开工前确认 NPC 对目标仓库具备所需权限（读代码 `repo-code:r`、写入 `repo-code:w`、评论 `repo-notes:rw`、推送到目标分支）。权限不足必须先自行在 CNB 后台开通/确认，或在 issue 明确回报「缺哪项权限、需要谁开通」并停止；**不得在权限缺失时"假装完成"**（调用方令牌 scope 与 NPC 自身权限是两套，人的令牌能读写 issue 不代表 NPC 能读代码或 push）。
-8. **完成的定义 = 推送到远端**：本地 commit / 工作区改动**不算完成**。每个任务 commit 后必须 `git push` 回 `cnb main`（或开 PR），并在 issue 回报 commit hash + 远端 commit / PR 链接，调用方以远端实际可见为验收依据。**未推送一律视为未完成**，不得以「已 commit / 冒烟通过 / 已执行完」宣称完成；git-ignored 文件（如 `local-channels/` overlay）须单列交付方式（贴全文 / 另附文件），不能拿"进不了 git"当不推送的借口。
+7. **执行前先自检/开通权限**：开工前确认 NPC 对目标仓库具备所需权限（读代码 `repo-code:r`、写入 `repo-code:w`、评论 `repo-notes:rw`、**推送到目标分支**）。权限不足必须先自行在 CNB 后台开通/确认，或在 issue 明确回报「缺哪项权限、需要谁开通」并停止；**不得在权限缺失时"假装完成"**。
+   > **根因备忘（2026-12-04 实测）**：本次任务前两次派单全部失败，根因就是**触发时没开工作模式**。
+   > CNB 的 `api@npc` / 评论触发都有工作模式开关：评论触发靠编辑器右上角「替我上班」，
+   > API 触发靠入参 `workMode: true`（评论 API 的字段名是 `work_mode`）。
+   > **未开启时 `CNB_TOKEN` 以只读为主** → NPC 只能读代码、写评论，**无法 commit、无法 push**，
+   > 它的「工作区」也只是本次流水线的一次性克隆，会话结束即消失（这正是上次成果全丢的原因）。
+   > 另：`workMode` 生效要求调用方令牌含 `repo-npc-start:rw` 且调用者为 **Developer 及以上**，否则被强制置为 false。
+   > 触发方自助做法：评论 API 传 `{"body": "...", "work_mode": true}`。
+8. **完成的定义 = 推送到远端**：本地 commit / 工作区改动**不算完成**。每个任务 commit 后必须 `git push` 回 `cnb main`（或开 PR），并在 issue 回报 commit hash + **push 的完整输出** + `git log origin/main --oneline` 结果，调用方以远端实际可见为验收依据。**未推送一律视为未完成**，不得以「已 commit / 冒烟通过 / 已执行完」宣称完成；push 报错时把**完整报错原文**贴到 issue，不得跳过。git-ignored 文件（如 `local-channels/` overlay）须单列交付方式（贴完整源码），不能拿"进不了 git"当不推送的借口。
 
 ## 2. 背景事实（bot 据此理解，不要重复调研）
 
