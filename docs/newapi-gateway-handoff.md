@@ -119,6 +119,59 @@ Octop Settings → Models（provider base_url/api_key，加密存后端）
 - 不启用适配层时，官方路径行为不变。
 - 适配层能被 `lib/src/config_registry.py` 的 overlay merge 加载到。
 
+> ⚠️ **2026-12-04 实测补充：上一版 TASK-3 交付虽然自带 smoke 全过，但与影棚运行时对接是断的。**
+> 派单时**必须**带上 §3.1 的 5 条验收，否则 bot 会重复交付「协议层 + 纯函数」而没有可用适配器。
+
+### 3.1 TASK-3 的硬性验收（必须用影棚真实加载路径验证，不能只跑自带 smoke）
+
+**影棚的消费点是 `lib/custom_tools/video_generation/video_generation_tool.py:105-106`**：
+
+```python
+record = load_tool_registry()[class_name]
+return getattr(import_module(record["module"]), class_name)()
+```
+
+即：**注册表的键名会被当作类名去 `getattr`**，`module` 必须是能 `import_module()` 成功的 dotted path，
+模块里**必须有同名 `BaseTool` 子类**（含 `name` / `description` / `args_schema` / `_run`）。
+
+三个已实测确认的坑：
+
+| # | 坑 | 症状 | 正确做法 |
+|---|---|---|---|
+| 1 | `module` 写 `local_channels.x`，但目录是 `local-channels`（连字符非合法包名），且影棚**没有** overlay 的 sys.path 映射或 import hook | `ModuleNotFoundError: No module named 'local_channels'` | 目录名合法化 / 加 `__init__.py` / `module` 写可导入路径，**并自己跑一次 import 验证** |
+| 2 | 只写了纯函数（`generate()`），没有 `BaseTool` 子类 | `AttributeError` | 补真正的 Tool 类，**类名 == 注册表键名** |
+| 3 | `env_registry.json` overlay 用了 `envs` 键 | `load_registry('env_registry.json','envs')` 返回 0 条 | 键名是 **`env`**（`tool_registry.yaml` → `tools`，`env_registry.json` → `env`） |
+
+**验收 1（最关键）：真实实例化**
+```bash
+"$PY" -c "
+import sys; sys.path.insert(0, r'D:/capsule-cinema/lib')
+from importlib import import_module
+from src.config_registry import load_tool_registry
+for name, rec in load_tool_registry().items():
+    if name.startswith('NewApi'):
+        print('OK', name, type(getattr(import_module(rec['module']), name)()).__name__)
+"
+```
+
+**验收 2：走影棚真实入口**
+```bash
+"$PY" -c "
+import sys; sys.path.insert(0, r'D:/capsule-cinema/lib')
+from custom_tools.video_generation.video_generation_tool import resolve_video_tool
+print('OK', type(resolve_video_tool('<runtime_engine 值>')).__name__)
+"
+```
+（引擎 key 取注册表 `runtime_engine` 字段，先用 `registered_video_engines()` 确认实际值。）
+
+**验收 3：overlay 合入且公开工具不丢**——`load_registry('env_registry.json','env')` 必须 > 0。
+
+**验收 4：干净 clone 可用**——在 `git clone` 出来的新目录里重跑验收 1。
+这条专门防「文件没进仓库 / 被 `.gitignore` 吞掉」——`.gitignore:30` 忽略 `local-channels/`，
+而 bot 工作区是全新 clone，拿不到本机已有的 overlay 文件，需要 `.gitignore` 加 `!` 例外或换落点。
+
+**验收 5：官方路径不回归**——`registered_video_engines()` 里官方引擎仍在。
+
 ## 4. 验收命令（bot 跑这些）
 
 ```bash
