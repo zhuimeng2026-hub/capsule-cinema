@@ -206,11 +206,11 @@ class MiniMaxImageGeneratorTool(BaseTool):
             }
 
         model = os.getenv("MINIMAX_IMAGE_MODEL") or DEFAULT_MINIMAX_IMAGE_MODEL
-        base_url = (
-            os.getenv("MINIMAX_IMAGE_BASE_URL")
-            or os.getenv("MINIMAX_BASE_URL")
-            or DEFAULT_MINIMAX_IMAGE_BASE_URL
-        ).rstrip("/")
+        # Deliberately no MINIMAX_BASE_URL fallback: that variable is the TTS tool's
+        # gateway switch (see minimax_tts_tool._synthesize). Reading it here sent
+        # image requests to /v1/image_generation on a new-api gateway that only
+        # serves /v1/images/generations, so setting it for TTS silently broke images.
+        base_url = (os.getenv("MINIMAX_IMAGE_BASE_URL") or DEFAULT_MINIMAX_IMAGE_BASE_URL).rstrip("/")
         timeout = max(1, int(os.getenv("MINIMAX_IMAGE_TIMEOUT_SECONDS", "300")))
         resolved_ratio = ratio or aspect_ratio
 

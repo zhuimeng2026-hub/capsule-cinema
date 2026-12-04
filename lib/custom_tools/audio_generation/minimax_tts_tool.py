@@ -88,6 +88,9 @@ def synthesize_with_minimax(
     if not api_key:
         return {"success": False, "provider": "minimax", "error": "MINIMAX_API_KEY 未设置"}
 
+    # MINIMAX_BASE_URL is a TTS-only gateway switch. The image tool used to read the
+    # same name as an endpoint fallback and broke on new-api gateways; it now reads
+    # MINIMAX_IMAGE_BASE_URL alone. Keep this name scoped to speech.
     gateway_base_url = os.getenv("MINIMAX_BASE_URL", "").strip().rstrip("/")
     if gateway_base_url:
         return _synthesize_via_factory_gateway(
