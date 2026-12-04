@@ -153,6 +153,54 @@ def _extract_image(payload: dict[str, Any]) -> tuple[bytes | None, str | None]:
     return None, None
 
 
+def _gateway_enabled() -> bool:
+    """Whether image traffic should use an OpenAI-compatible gateway route."""
+    return os.getenv("MINIMAX_IMAGE_USE_GATEWAY", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _gateway_image_url(base_url: str) -> str:
+    """Build the gateway image endpoint without doubling a trailing /v1."""
+    root = base_url.rstrip("/")
+    if root.endswith("/v1"):
+        root = root[: -len("/v1")]
+    return f"{root}/v1/images/generations"
+
+
+def _gateway_error(payload: Any) -> str:
+    """new-api answers HTTP 200 with an upstream refusal in ``error``.
+
+    Upstream rejects n>9 this way while still billing the requested n, so a
+    status-code-only check would report a phantom success.
+    """
+    if not isinstance(payload, dict):
+        return ""
+    error = payload.get("error")
+    if not error:
+        return ""
+    if isinstance(error, str):
+        return error
+    if isinstance(error, dict):
+        message = error.get("message") or "unknown error"
+        code = error.get("code")
+        return f"{message} (code {code})" if code else str(message)
+    return str(error)
+
+
+def _gateway_success_count(payload: Any) -> Optional[int]:
+    if not isinstance(payload, dict):
+        return None
+    metadata = payload.get("metadata")
+    if not isinstance(metadata, dict):
+        return None
+    raw = metadata.get("success_count")
+    if raw in (None, ""):
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
+
+
 def _base_resp_error(payload: Any) -> str:
     """MiniMax reports failures inside base_resp even on HTTP 200."""
     if not isinstance(payload, dict):
@@ -237,8 +285,10 @@ class MiniMaxImageGeneratorTool(BaseTool):
                 prompt_optimizer=prompt_optimizer,
                 subject_reference=subject_reference,
             )
+            use_gateway = _gateway_enabled()
+            endpoint = _gateway_image_url(base_url) if use_gateway else f"{base_url}/v1/image_generation"
             response = requests.post(
-                f"{base_url}/v1/image_generation",
+                endpoint,
                 headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
                 json=payload,
                 timeout=timeout,
@@ -250,7 +300,11 @@ class MiniMaxImageGeneratorTool(BaseTool):
                 }
 
             result = response.json()
-            provider_error = _base_resp_error(result)
+            if use_gateway:
+                # A gateway reports upstream refusals inside an HTTP 200 body.
+                provider_error = _gateway_error(result)
+            else:
+                provider_error = _base_resp_error(result)
             if provider_error:
                 return {"success": False, "error": f"MiniMax image request failed: {provider_error}"}
 
@@ -266,9 +320,19 @@ class MiniMaxImageGeneratorTool(BaseTool):
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_bytes(image_bytes)
             width, height = _image_dimensions(image_bytes)
+            generated = _gateway_success_count(result) if use_gateway else None
+            if use_gateway and generated is not None and generated < n:
+                # The gateway bills the requested n; only success_count really exists.
+                return {
+                    "success": False,
+                    "error": (
+                        "MiniMax gateway returned fewer images than requested: "
+                        f"{generated}/{n} generated (billed for {n})"
+                    ),
+                }
             return {
                 "success": True,
-                "provider": "minimax_official",
+                "provider": "minimax_gateway" if use_gateway else "minimax_official",
                 "model": result.get("model") or model,
                 "output_path": str(destination),
                 "requested_ratio": resolved_ratio,
