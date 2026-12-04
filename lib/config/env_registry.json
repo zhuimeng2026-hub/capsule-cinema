@@ -2,56 +2,390 @@
   "version": 2,
   "public_channel_policy": "official_only",
   "env": [
-    {"key":"PYTHON_BIN","category":"runtime","openclaw":true,"secret":false,"description":"Python executable."},
-    {"key":"DOTENV_PATH","category":"runtime","openclaw":true,"secret":false,"description":"Optional local .env path."},
-    {"key":"VIDEO_RESOURCES_PATH","category":"runtime","openclaw":true,"secret":false,"description":"Local media resource directory."},
-    {"key":"VIDEO_SOUND_EFFECTS_DIR","category":"runtime","openclaw":true,"secret":false,"description":"Directory of licensed sound effects; the sfx capability is unavailable while this is unset."},
-    {"key":"OPENCLAW_OUTPUT_DIR","category":"runtime","openclaw":true,"secret":false,"description":"Managed local output directory."},
-    {"key":"CAPSULE_CINEMA_LOCAL_CHANNELS_DIR","category":"runtime","openclaw":true,"secret":false,"description":"Optional Git-ignored local channel overlay directory."},
-    {"key":"CAPSULE_CINEMA_DEFAULT_IMAGE_ENGINE","category":"runtime","openclaw":true,"secret":false,"description":"Optional runtime image engine override; defaults to the official public image engine."},
-    {"key":"CREW_API_KEY","category":"planning_runtime","openclaw":true,"secret":true,"description":"Planning runtime credential."},
-    {"key":"CREW_BASE_URL","category":"planning_runtime","openclaw":true,"secret":false,"description":"Planning runtime endpoint."},
-    {"key":"CREW_MODEL_NAME","category":"planning_runtime","openclaw":true,"secret":false,"description":"Planning runtime model."},
-    {"key":"ARK_API_KEY","category":"volcengine_official","openclaw":true,"secret":true,"description":"Official Volcengine Ark API key."},
-    {"key":"ARK_BASE_URL","category":"volcengine_official","openclaw":true,"secret":false,"description":"Optional official Ark base URL."},
-    {"key":"ARK_SEEDREAM_MODEL","category":"volcengine_official","openclaw":true,"secret":false,"description":"Optional image model override; defaults to doubao-seedream-5-0-pro-260628."},
-    {"key":"ARK_SEEDANCE_MODEL","category":"volcengine_official","openclaw":true,"secret":false,"description":"Optional video model override; defaults to doubao-seedance-2-0-260128."},
-    {"key":"ARK_SEEDANCE20_MODEL","category":"volcengine_official","openclaw":true,"secret":false,"description":"Legacy alias for ARK_SEEDANCE_MODEL."},
-    {"key":"ARK_SEEDANCE25_MODEL","category":"volcengine_official","openclaw":true,"secret":false,"description":"Optional Seedance 2.5 model override; defaults to doubao-seedance-2-5-260628."},
-    {"key":"CAPSULE_MEDIA_UPLOADER","category":"volcengine_official","openclaw":true,"secret":false,"description":"Uploader for local reference videos (Ark video_url takes no base64); 'tos' or empty. Defaults to tos when TOS_BUCKET is set."},
-    {"key":"TOS_ACCESS_KEY","category":"volcengine_official","openclaw":true,"secret":true,"description":"Volcengine TOS access key for uploading reference videos."},
-    {"key":"TOS_SECRET_KEY","category":"volcengine_official","openclaw":true,"secret":true,"description":"Volcengine TOS secret key for uploading reference videos."},
-    {"key":"TOS_BUCKET","category":"volcengine_official","openclaw":true,"secret":false,"description":"Volcengine TOS bucket for reference videos."},
-    {"key":"TOS_REGION","category":"volcengine_official","openclaw":true,"secret":false,"description":"Optional TOS region; defaults to cn-beijing."},
-    {"key":"TOS_ENDPOINT","category":"volcengine_official","openclaw":true,"secret":false,"description":"Optional TOS endpoint; defaults to tos-<region>.volces.com."},
-    {"key":"TOS_KEY_PREFIX","category":"volcengine_official","openclaw":true,"secret":false,"description":"Optional object key prefix; defaults to capsule-cinema/refs/."},
-    {"key":"TOS_URL_EXPIRES","category":"volcengine_official","openclaw":true,"secret":false,"description":"Optional presigned URL lifetime in seconds; defaults to 86400."},
-    {"key":"AGNES_API_KEY","category":"agnes_official","openclaw":true,"secret":true,"description":"User-owned official Agnes API key."},
-    {"key":"AGNES_BASE_URL","category":"agnes_official","openclaw":true,"secret":false,"description":"Optional official Agnes API base URL."},
-    {"key":"AGNES_IMAGE_MODEL","category":"agnes_official","openclaw":true,"secret":false,"description":"Optional Agnes image model override; defaults to agnes-image-2.1-flash."},
-    {"key":"AGNES_VIDEO_MODEL","category":"agnes_official","openclaw":true,"secret":false,"description":"Optional Agnes video model override; defaults to agnes-video-v2.0."},
-    {"key":"AGNES_TIMEOUT_SECONDS","category":"agnes_official","openclaw":true,"secret":false,"description":"Optional Agnes request and download timeout."},
-    {"key":"AGNES_VIDEO_MIN_SUBMIT_INTERVAL_SECONDS","category":"agnes_official","openclaw":true,"secret":false,"description":"Minimum in-process video submission interval; defaults to 60 seconds for the observed free-tier limit."},
-    {"key":"MINIMAX_API_KEY","category":"minimax_official","openclaw":true,"secret":true,"description":"Official MiniMax API key."},
-    {"key":"MINIMAX_GROUP_ID","category":"minimax_official","openclaw":true,"secret":false,"description":"Official MiniMax group ID when required."},
-    {"key":"MINIMAX_VIDEO_BASE_URL","category":"minimax_official","openclaw":true,"secret":false,"description":"Optional MiniMax video V2 API base URL; defaults to https://api.minimaxi.com."},
-    {"key":"MINIMAX_VIDEO_MODEL","category":"minimax_official","openclaw":true,"secret":false,"description":"Optional MiniMax video model override; H3 V2 currently requires MiniMax-H3. Set to MiniMax-Hailuo-2.3 to use the V1 task API instead (text-to-video only, 6 or 10 seconds, up to 1080P)."},
-    {"key":"MINIMAX_VIDEO_TIMEOUT_SECONDS","category":"minimax_official","openclaw":true,"secret":false,"description":"Optional MiniMax video request and download timeout."},
-    {"key":"MINIMAX_IMAGE_BASE_URL","category":"minimax_official","openclaw":true,"secret":false,"description":"Optional MiniMax image API base URL; defaults to https://api.minimaxi.com."},
-    {"key":"MINIMAX_IMAGE_MODEL","category":"minimax_official","openclaw":true,"secret":false,"description":"Optional MiniMax image model override; defaults to image-01."},
-    {"key":"MINIMAX_IMAGE_USE_GATEWAY","category":"minimax_official","openclaw":true,"secret":false,"description":"Set to 1 to send image requests to an OpenAI-compatible /v1/images/generations gateway; defaults to the official /v1/image_generation path."},
-    {"key":"MINIMAX_IMAGE_TIMEOUT_SECONDS","category":"minimax_official","openclaw":true,"secret":false,"description":"Optional MiniMax image request and download timeout."},
-    {"key":"DOUBAO_TTS_API_KEY","category":"doubao_official","openclaw":true,"secret":true,"description":"Official Doubao Speech API key for TTS 2.0."},
-    {"key":"DOUBAO_TTS_RESOURCE_ID","category":"doubao_official","openclaw":true,"secret":false,"description":"Doubao Speech resource ID; defaults to seed-tts-2.0."},
-    {"key":"DOUBAO_TTS_MODEL","category":"doubao_official","openclaw":true,"secret":false,"description":"Doubao Speech model; defaults to seed-tts-2.0-standard."},
-    {"key":"DOUBAO_TTS_SPEAKER","category":"doubao_official","openclaw":true,"secret":false,"description":"Default Doubao Speech 2.0 speaker ID."},
-    {"key":"DOUBAO_TTS_WS_URL","category":"doubao_official","openclaw":true,"secret":false,"description":"Optional Doubao Speech WebSocket endpoint override."},
-    {"key":"RUNNINGHUB_API_KEY","category":"runninghub_example","openclaw":true,"secret":true,"description":"RunningHub API key for public workflow examples."},
-    {"key":"RUNNINGHUB_BASE_URL","category":"runninghub_example","openclaw":true,"secret":false,"description":"Optional RunningHub API base URL; defaults to https://www.runninghub.cn."},
-    {"key":"RUNNINGHUB_TIMEOUT_SECONDS","category":"runninghub_example","openclaw":true,"secret":false,"description":"Optional RunningHub request timeout in seconds."},
-    {"key":"WANANIMATE2_API_KEY","category":"runninghub_example","openclaw":true,"secret":true,"description":"Optional workflow-specific key."},
-    {"key":"WANANIMATE2_WEBAPP_ID","category":"runninghub_example","openclaw":true,"secret":false,"description":"Optional public workflow app ID override."},
-    {"key":"WAN22_API_KEY","category":"runninghub_example","openclaw":true,"secret":true,"description":"Optional workflow-specific key."},
-    {"key":"WAN22_WEBAPP_ID","category":"runninghub_example","openclaw":true,"secret":false,"description":"Optional public workflow app ID override."}
+    {
+      "key": "PYTHON_BIN",
+      "category": "runtime",
+      "openclaw": true,
+      "secret": false,
+      "description": "Python executable."
+    },
+    {
+      "key": "DOTENV_PATH",
+      "category": "runtime",
+      "openclaw": true,
+      "secret": false,
+      "description": "Optional local .env path."
+    },
+    {
+      "key": "VIDEO_RESOURCES_PATH",
+      "category": "runtime",
+      "openclaw": true,
+      "secret": false,
+      "description": "Local media resource directory."
+    },
+    {
+      "key": "VIDEO_SOUND_EFFECTS_DIR",
+      "category": "runtime",
+      "openclaw": true,
+      "secret": false,
+      "description": "Directory of licensed sound effects; the sfx capability is unavailable while this is unset."
+    },
+    {
+      "key": "OPENCLAW_OUTPUT_DIR",
+      "category": "runtime",
+      "openclaw": true,
+      "secret": false,
+      "description": "Managed local output directory."
+    },
+    {
+      "key": "CAPSULE_CINEMA_LOCAL_CHANNELS_DIR",
+      "category": "runtime",
+      "openclaw": true,
+      "secret": false,
+      "description": "Optional Git-ignored local channel overlay directory."
+    },
+    {
+      "key": "CAPSULE_CINEMA_DEFAULT_IMAGE_ENGINE",
+      "category": "runtime",
+      "openclaw": true,
+      "secret": false,
+      "description": "Optional runtime image engine override; defaults to the official public image engine."
+    },
+    {
+      "key": "NEW_API_BASE",
+      "category": "new_api_gateway",
+      "openclaw": true,
+      "secret": false,
+      "description": "OpenAI-compatible gateway root for the gateway-* video engines, e.g. https://gateway.example.com (never commit the real host)."
+    },
+    {
+      "key": "NEW_API_TOKEN",
+      "category": "new_api_gateway",
+      "openclaw": true,
+      "secret": true,
+      "description": "Gateway token for the gateway-* video engines; value belongs in .env only."
+    },
+    {
+      "key": "NEW_API_MINIMAX_VIDEO_MODEL",
+      "category": "new_api_gateway",
+      "openclaw": true,
+      "secret": false,
+      "description": "Optional gateway model id override for NewApiMinimaxHailuo23VideoGeneratorTool; defaults to MiniMax-Hailuo-2.3."
+    },
+    {
+      "key": "NEW_API_SEEDANCE_VIDEO_MODEL",
+      "category": "new_api_gateway",
+      "openclaw": true,
+      "secret": false,
+      "description": "Optional gateway model id override for NewApiSeedance20VideoGeneratorTool; defaults to doubao-seedance-2-0-260128."
+    },
+    {
+      "key": "CREW_API_KEY",
+      "category": "planning_runtime",
+      "openclaw": true,
+      "secret": true,
+      "description": "Planning runtime credential."
+    },
+    {
+      "key": "CREW_BASE_URL",
+      "category": "planning_runtime",
+      "openclaw": true,
+      "secret": false,
+      "description": "Planning runtime endpoint."
+    },
+    {
+      "key": "CREW_MODEL_NAME",
+      "category": "planning_runtime",
+      "openclaw": true,
+      "secret": false,
+      "description": "Planning runtime model."
+    },
+    {
+      "key": "ARK_API_KEY",
+      "category": "volcengine_official",
+      "openclaw": true,
+      "secret": true,
+      "description": "Official Volcengine Ark API key."
+    },
+    {
+      "key": "ARK_BASE_URL",
+      "category": "volcengine_official",
+      "openclaw": true,
+      "secret": false,
+      "description": "Optional official Ark base URL."
+    },
+    {
+      "key": "ARK_SEEDREAM_MODEL",
+      "category": "volcengine_official",
+      "openclaw": true,
+      "secret": false,
+      "description": "Optional image model override; defaults to doubao-seedream-5-0-pro-260628."
+    },
+    {
+      "key": "ARK_SEEDANCE_MODEL",
+      "category": "volcengine_official",
+      "openclaw": true,
+      "secret": false,
+      "description": "Optional video model override; defaults to doubao-seedance-2-0-260128."
+    },
+    {
+      "key": "ARK_SEEDANCE20_MODEL",
+      "category": "volcengine_official",
+      "openclaw": true,
+      "secret": false,
+      "description": "Legacy alias for ARK_SEEDANCE_MODEL."
+    },
+    {
+      "key": "ARK_SEEDANCE25_MODEL",
+      "category": "volcengine_official",
+      "openclaw": true,
+      "secret": false,
+      "description": "Optional Seedance 2.5 model override; defaults to doubao-seedance-2-5-260628."
+    },
+    {
+      "key": "CAPSULE_MEDIA_UPLOADER",
+      "category": "volcengine_official",
+      "openclaw": true,
+      "secret": false,
+      "description": "Uploader for local reference videos (Ark video_url takes no base64); 'tos' or empty. Defaults to tos when TOS_BUCKET is set."
+    },
+    {
+      "key": "TOS_ACCESS_KEY",
+      "category": "volcengine_official",
+      "openclaw": true,
+      "secret": true,
+      "description": "Volcengine TOS access key for uploading reference videos."
+    },
+    {
+      "key": "TOS_SECRET_KEY",
+      "category": "volcengine_official",
+      "openclaw": true,
+      "secret": true,
+      "description": "Volcengine TOS secret key for uploading reference videos."
+    },
+    {
+      "key": "TOS_BUCKET",
+      "category": "volcengine_official",
+      "openclaw": true,
+      "secret": false,
+      "description": "Volcengine TOS bucket for reference videos."
+    },
+    {
+      "key": "TOS_REGION",
+      "category": "volcengine_official",
+      "openclaw": true,
+      "secret": false,
+      "description": "Optional TOS region; defaults to cn-beijing."
+    },
+    {
+      "key": "TOS_ENDPOINT",
+      "category": "volcengine_official",
+      "openclaw": true,
+      "secret": false,
+      "description": "Optional TOS endpoint; defaults to tos-<region>.volces.com."
+    },
+    {
+      "key": "TOS_KEY_PREFIX",
+      "category": "volcengine_official",
+      "openclaw": true,
+      "secret": false,
+      "description": "Optional object key prefix; defaults to capsule-cinema/refs/."
+    },
+    {
+      "key": "TOS_URL_EXPIRES",
+      "category": "volcengine_official",
+      "openclaw": true,
+      "secret": false,
+      "description": "Optional presigned URL lifetime in seconds; defaults to 86400."
+    },
+    {
+      "key": "AGNES_API_KEY",
+      "category": "agnes_official",
+      "openclaw": true,
+      "secret": true,
+      "description": "User-owned official Agnes API key."
+    },
+    {
+      "key": "AGNES_BASE_URL",
+      "category": "agnes_official",
+      "openclaw": true,
+      "secret": false,
+      "description": "Optional official Agnes API base URL."
+    },
+    {
+      "key": "AGNES_IMAGE_MODEL",
+      "category": "agnes_official",
+      "openclaw": true,
+      "secret": false,
+      "description": "Optional Agnes image model override; defaults to agnes-image-2.1-flash."
+    },
+    {
+      "key": "AGNES_VIDEO_MODEL",
+      "category": "agnes_official",
+      "openclaw": true,
+      "secret": false,
+      "description": "Optional Agnes video model override; defaults to agnes-video-v2.0."
+    },
+    {
+      "key": "AGNES_TIMEOUT_SECONDS",
+      "category": "agnes_official",
+      "openclaw": true,
+      "secret": false,
+      "description": "Optional Agnes request and download timeout."
+    },
+    {
+      "key": "AGNES_VIDEO_MIN_SUBMIT_INTERVAL_SECONDS",
+      "category": "agnes_official",
+      "openclaw": true,
+      "secret": false,
+      "description": "Minimum in-process video submission interval; defaults to 60 seconds for the observed free-tier limit."
+    },
+    {
+      "key": "MINIMAX_API_KEY",
+      "category": "minimax_official",
+      "openclaw": true,
+      "secret": true,
+      "description": "Official MiniMax API key."
+    },
+    {
+      "key": "MINIMAX_GROUP_ID",
+      "category": "minimax_official",
+      "openclaw": true,
+      "secret": false,
+      "description": "Official MiniMax group ID when required."
+    },
+    {
+      "key": "MINIMAX_VIDEO_BASE_URL",
+      "category": "minimax_official",
+      "openclaw": true,
+      "secret": false,
+      "description": "Optional MiniMax video V2 API base URL; defaults to https://api.minimaxi.com."
+    },
+    {
+      "key": "MINIMAX_VIDEO_MODEL",
+      "category": "minimax_official",
+      "openclaw": true,
+      "secret": false,
+      "description": "Optional MiniMax video model override; H3 V2 currently requires MiniMax-H3. Set to MiniMax-Hailuo-2.3 to use the V1 task API instead (text-to-video only, 6 or 10 seconds, up to 1080P)."
+    },
+    {
+      "key": "MINIMAX_VIDEO_TIMEOUT_SECONDS",
+      "category": "minimax_official",
+      "openclaw": true,
+      "secret": false,
+      "description": "Optional MiniMax video request and download timeout."
+    },
+    {
+      "key": "MINIMAX_IMAGE_BASE_URL",
+      "category": "minimax_official",
+      "openclaw": true,
+      "secret": false,
+      "description": "Optional MiniMax image API base URL; defaults to https://api.minimaxi.com."
+    },
+    {
+      "key": "MINIMAX_IMAGE_MODEL",
+      "category": "minimax_official",
+      "openclaw": true,
+      "secret": false,
+      "description": "Optional MiniMax image model override; defaults to image-01."
+    },
+    {
+      "key": "MINIMAX_IMAGE_USE_GATEWAY",
+      "category": "minimax_official",
+      "openclaw": true,
+      "secret": false,
+      "description": "Set to 1 to send image requests to an OpenAI-compatible /v1/images/generations gateway; defaults to the official /v1/image_generation path."
+    },
+    {
+      "key": "MINIMAX_IMAGE_TIMEOUT_SECONDS",
+      "category": "minimax_official",
+      "openclaw": true,
+      "secret": false,
+      "description": "Optional MiniMax image request and download timeout."
+    },
+    {
+      "key": "DOUBAO_TTS_API_KEY",
+      "category": "doubao_official",
+      "openclaw": true,
+      "secret": true,
+      "description": "Official Doubao Speech API key for TTS 2.0."
+    },
+    {
+      "key": "DOUBAO_TTS_RESOURCE_ID",
+      "category": "doubao_official",
+      "openclaw": true,
+      "secret": false,
+      "description": "Doubao Speech resource ID; defaults to seed-tts-2.0."
+    },
+    {
+      "key": "DOUBAO_TTS_MODEL",
+      "category": "doubao_official",
+      "openclaw": true,
+      "secret": false,
+      "description": "Doubao Speech model; defaults to seed-tts-2.0-standard."
+    },
+    {
+      "key": "DOUBAO_TTS_SPEAKER",
+      "category": "doubao_official",
+      "openclaw": true,
+      "secret": false,
+      "description": "Default Doubao Speech 2.0 speaker ID."
+    },
+    {
+      "key": "DOUBAO_TTS_WS_URL",
+      "category": "doubao_official",
+      "openclaw": true,
+      "secret": false,
+      "description": "Optional Doubao Speech WebSocket endpoint override."
+    },
+    {
+      "key": "RUNNINGHUB_API_KEY",
+      "category": "runninghub_example",
+      "openclaw": true,
+      "secret": true,
+      "description": "RunningHub API key for public workflow examples."
+    },
+    {
+      "key": "RUNNINGHUB_BASE_URL",
+      "category": "runninghub_example",
+      "openclaw": true,
+      "secret": false,
+      "description": "Optional RunningHub API base URL; defaults to https://www.runninghub.cn."
+    },
+    {
+      "key": "RUNNINGHUB_TIMEOUT_SECONDS",
+      "category": "runninghub_example",
+      "openclaw": true,
+      "secret": false,
+      "description": "Optional RunningHub request timeout in seconds."
+    },
+    {
+      "key": "WANANIMATE2_API_KEY",
+      "category": "runninghub_example",
+      "openclaw": true,
+      "secret": true,
+      "description": "Optional workflow-specific key."
+    },
+    {
+      "key": "WANANIMATE2_WEBAPP_ID",
+      "category": "runninghub_example",
+      "openclaw": true,
+      "secret": false,
+      "description": "Optional public workflow app ID override."
+    },
+    {
+      "key": "WAN22_API_KEY",
+      "category": "runninghub_example",
+      "openclaw": true,
+      "secret": true,
+      "description": "Optional workflow-specific key."
+    },
+    {
+      "key": "WAN22_WEBAPP_ID",
+      "category": "runninghub_example",
+      "openclaw": true,
+      "secret": false,
+      "description": "Optional public workflow app ID override."
+    }
   ]
 }

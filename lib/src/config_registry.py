@@ -34,19 +34,42 @@ def _read(path: Path) -> dict[str, Any]:
     return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
 
 
-def load_registry(filename: str, mapping_key: str) -> dict[str, Any]:
-    """Merge a public mapping with an optional local mapping.
+def _merge(public: Any, local: Any) -> Any:
+    """Overlay ``local`` on ``public``, keeping the shape the file uses.
+
+    Mappings merge by key (local wins). Lists of records keyed by ``key`` (the
+    ``env`` registry) merge by that key, so an overlay adds or replaces entries
+    instead of dropping the public ones. Anything else: local wins outright.
+    """
+
+    public = public if public is not None else type(local)()
+    if local in (None, {}, []) or type(local) is not type(public):
+        return public if local in (None, {}, []) else local
+    if isinstance(public, dict):
+        return {**public, **local}
+    if isinstance(public, list):
+        if not public or not all(isinstance(item, dict) and "key" in item for item in public + local):
+            return local
+        merged = {item["key"]: item for item in public}
+        merged.update({item["key"]: item for item in local})
+        return list(merged.values())
+    return local
+
+
+def load_registry(filename: str, mapping_key: str) -> Any:
+    """Merge a public section with an optional local section of the same name.
 
     Local records replace public records with the same key. This is deliberate:
     a local checkout may preserve compatibility aliases, while a clean public
-    clone sees only the audited official surface.
+    clone sees only the audited official surface. A missing section yields an
+    empty container so callers can iterate without a None check.
     """
 
-    public = _read(PUBLIC_CONFIG_DIR / filename)
-    merged = dict(public.get(mapping_key) or {})
-    local = _read(local_channels_dir() / filename)
-    merged.update(local.get(mapping_key) or {})
-    return merged
+    public = _read(PUBLIC_CONFIG_DIR / filename).get(mapping_key)
+    local = _read(local_channels_dir() / filename).get(mapping_key)
+    if local is None:
+        return public if public is not None else {}
+    return _merge(public, local)
 
 
 def load_tool_registry() -> dict[str, Any]:

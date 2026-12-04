@@ -42,6 +42,21 @@ tools:
     provider: minimax_official
     status: approved
     runtime_engine: minimax-h3
+  # OpenAI-compatible video gateway (submit → poll → download). Non-official channel:
+  # the adapters live in lib/local_channels/ and are only used when a caller names
+  # the gateway engine (gateway-minimax-hailuo-2.3 / gateway-seedance2.0).
+  NewApiMinimaxHailuo23VideoGeneratorTool:
+    module: local_channels.minimax_gateway_video
+    category: video_generation
+    provider: new_api_gateway
+    status: local_overlay
+    runtime_engine: gateway-minimax-hailuo-2.3
+  NewApiSeedance20VideoGeneratorTool:
+    module: local_channels.minimax_gateway_video
+    category: video_generation
+    provider: new_api_gateway
+    status: local_overlay
+    runtime_engine: gateway-seedance2.0
   MiniMaxHailuo23VideoGeneratorTool:
     module: custom_tools.video_generation.minimax_h3_video_generator_tool
     category: video_generation
