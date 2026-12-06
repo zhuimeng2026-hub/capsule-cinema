@@ -21,8 +21,8 @@
 | 2 | 建立阶段进度文档 | ✅ 完成 | 本文件 |
 | 3 | 冒烟测试（合并后代码） | ✅ 完成 | H3 四模型 / 编辑运行时 / MCP 工具 / 网关 overlay 全部正常 |
 | 4 | 落到本地 main | ✅ 完成 | reset 到 CNB 基线后 3 个 cherry-pick 全部零冲突 |
-| 5 | 更新 manifest SHA（父仓库） | ⬜ 待办 | capsule-cinema 锁版需指向新的合并提交 |
-| 6 | 推送 & 收尾 | ⬜ 进行中 | — |
+| 5 | 更新 manifest SHA（父仓库） | ✅ 完成 | `c8b51493`，SHA 指向 e173696，测试 10/10 通过 |
+| 6 | 推送 & 收尾 | ✅ 完成 | capsule origin/main 与父仓库 github/develop 均已推送，两端 0/0 |
 
 ## 阶段 0：冲突探测结论
 
@@ -82,3 +82,12 @@
   - `3786e89` ← `f36b872`（编辑链路测试）
 - 本地 main 现在 = CNB 的 H3 工作 + 本地的编辑运行时，两套方案不再冲突。
 - 待收尾：提交本进度文档 → 重跑冒烟 → （可选）推送 GitHub + 更新父仓库 SHA。
+
+### 2026-12-06 22:25 — 推送与父仓库收尾
+
+- **capsule-cinema origin/main**：`eadc0e0...e173696` force-with-lease 推送成功（保存了备份分支 `backup/main-before-cnb-merge`）。
+  - 注意：被覆盖的 `eadc0e0` 含 `scripts/test_minimax_gateway.py`（351 行），但该文件测的是本地那套已放弃的网关实现函数，新代码里不存在，故未捞回——避免加回即失败的坏测试。
+- **父仓库 manifest**：`desktop/src/main/external-apps/managed-registry.ts` 的 capsule version/source 更新为 `e173696be1c6d7dd328dbdfcabb5896240582ce9`，commit `c8b51493`。
+  - 用 `git hash-object -w` + `git update-index --cacheinfo` 只改暂存区，未碰工作区 20+ 个并发会话改动。
+  - 验证：managed-registry.test.ts 10/10 通过（注意测试辅助脚本在 `desktop/src/scripts/`，不是根目录 `scripts/`）。
+- **推送**：capsule origin/main 与父仓库 github/develop 均 0/0 一致。
