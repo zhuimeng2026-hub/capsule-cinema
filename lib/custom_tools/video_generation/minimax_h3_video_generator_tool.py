@@ -34,6 +34,16 @@ MINIMAX_V1_VIDEO_MODELS = {
 MINIMAX_V1_RESOLUTIONS = {"768P", "1080P"}
 MINIMAX_V1_DURATIONS = {6, 10}
 
+# Each H3-family model has its own resolution tiers and duration window.
+# MiniMax-H3 keeps its original 2K/4-15s behaviour; the newer members are
+# cheaper, lower-resolution routes and H3-Max starts at 5 seconds.
+MINIMAX_H3_MODEL_SPECS: dict[str, dict[str, Any]] = {
+    "MiniMax-H3": {"resolutions": ("768P", "2K"), "duration_range": (4, 15)},
+    "MiniMax-H3-Highspeed": {"resolutions": ("480P", "768P"), "duration_range": (4, 15)},
+    "MiniMax-H3-Lite": {"resolutions": ("480P", "768P"), "duration_range": (4, 15)},
+    "MiniMax-H3-Max": {"resolutions": ("480P", "768P"), "duration_range": (5, 15)},
+}
+
 
 def minimax_api_version(model: str) -> str:
     """Return the MiniMax task API that serves this model."""
@@ -86,6 +96,7 @@ def _base_resp_error(payload: Any) -> str:
     return f"{message or 'unknown error'} (status {code})"
 DEFAULT_OUTPUT_DIR = default_video_output_dir("minimax_h3")
 MINIMAX_H3_RATIOS = {"adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"}
+# Kept as the default resolution of MiniMax-H3; other members use the table.
 MINIMAX_H3_RESOLUTION = "2K"
 _MEDIA_LIMITS = {"image": 30 * 1024 * 1024, "video": 50 * 1024 * 1024, "audio": 15 * 1024 * 1024}
 _MEDIA_SUFFIXES = {
@@ -115,8 +126,8 @@ class MiniMaxH3VideoSchema(BaseModel):
     audio_paths: Optional[list[str]] = Field(None, description="Reference audio clips; maximum 3")
     aspect_ratio: str = Field("9:16", description="Concrete ratio for text video; adaptive is supported elsewhere")
     ratio: Optional[str] = Field(None, description="Official ratio alias; overrides aspect_ratio")
-    resolution: str = Field("2K", description="MiniMax H3 V2 currently supports only 2K")
-    duration: int = Field(5, description="Whole seconds from 4 to 15")
+    resolution: Optional[str] = Field(None, description="Resolution; defaults to the highest tier of the selected model")
+    duration: int = Field(5, description="Whole seconds; H3-Max requires 5 to 15")
     callback_url: Optional[str] = Field(None, description="Optional task-status callback URL")
     aigc_watermark: bool = Field(False, description="Add the provider AIGC watermark")
     poll_interval: int = Field(8, description="Task polling interval in seconds")
@@ -161,7 +172,26 @@ def _media_url(value: str, kind: str) -> str:
     return f"data:{mime};base64,{encoded}"
 
 
-def _duration_seconds(value: int | float | str) -> int:
+def minimax_h3_spec(model: str) -> dict[str, Any]:
+    """Return the resolution tiers and duration window of an H3-family model."""
+
+    key = str(model or "").strip()
+    spec = MINIMAX_H3_MODEL_SPECS.get(key)
+    if spec is None:
+        raise ValueError(
+            f"Unsupported MiniMax H3 V2 model: {model}; "
+            f"expected one of {', '.join(sorted(MINIMAX_H3_MODEL_SPECS))}"
+        )
+    return spec
+
+
+def default_minimax_h3_resolution(model: str) -> str:
+    """Highest resolution tier of the model; MiniMax-H3 stays at 2K."""
+
+    return str(minimax_h3_spec(model)["resolutions"][-1])
+
+
+def _duration_seconds(value: int | float | str, duration_range: tuple[int, int] = (4, 15)) -> int:
     text = str(value).strip().lower()
     if text.endswith("s"):
         text = text[:-1]
@@ -169,8 +199,9 @@ def _duration_seconds(value: int | float | str) -> int:
     if not numeric.is_integer():
         raise ValueError("MiniMax H3 duration must use whole seconds")
     result = int(numeric)
-    if not 4 <= result <= 15:
-        raise ValueError("MiniMax H3 duration must be an integer from 4 to 15")
+    low, high = duration_range
+    if not low <= result <= high:
+        raise ValueError(f"MiniMax H3 duration must be an integer from {low} to {high}")
     return result
 
 
@@ -262,15 +293,22 @@ def build_minimax_h3_payload(
     video_paths: Optional[Sequence[str]] = None,
     audio_paths: Optional[Sequence[str]] = None,
     ratio: str = "9:16",
-    resolution: str = MINIMAX_H3_RESOLUTION,
+    resolution: Optional[str] = None,
     duration: int | str = 5,
     callback_url: Optional[str] = None,
     aigc_watermark: bool = False,
 ) -> dict[str, Any]:
-    if model != DEFAULT_MINIMAX_H3_MODEL:
-        raise ValueError(f"MiniMax H3 V2 requires model={DEFAULT_MINIMAX_H3_MODEL}")
-    if str(resolution).strip().upper() != MINIMAX_H3_RESOLUTION.upper():
-        raise ValueError("MiniMax H3 V2 currently supports only resolution=2K")
+    spec = minimax_h3_spec(model)
+    if model == DEFAULT_MINIMAX_H3_MODEL:
+        # Regression: shipped MiniMax-H3 behaviour stays 2K-only.
+        allowed_resolutions = ("2K",)
+    else:
+        allowed_resolutions = tuple(str(item).upper() for item in spec["resolutions"])
+    normalized_resolution = str(resolution or default_minimax_h3_resolution(model)).strip().upper()
+    if normalized_resolution not in allowed_resolutions:
+        raise ValueError(
+            f"Unsupported {model} resolution: {resolution}; allowed: {', '.join(allowed_resolutions)}"
+        )
 
     normalized_ratio = str(ratio or "").strip().lower()
     if normalized_ratio not in MINIMAX_H3_RATIOS:
@@ -294,8 +332,8 @@ def build_minimax_h3_payload(
             video_paths=video_paths,
             audio_paths=audio_paths,
         ),
-        "resolution": MINIMAX_H3_RESOLUTION,
-        "duration": _duration_seconds(duration),
+        "resolution": normalized_resolution,
+        "duration": _duration_seconds(duration, spec["duration_range"]),
         "ratio": normalized_ratio,
         "aigc_watermark": bool(aigc_watermark),
     }
@@ -407,6 +445,7 @@ class MiniMaxH3VideoGeneratorTool(BaseTool):
             video_paths=params.get("video_paths"),
             audio_paths=params.get("audio_paths"),
             ratio=params.get("aspect_ratio") or "9:16",
+            resolution=params.get("resolution") or default_minimax_h3_resolution(model),
             duration=params.get("duration") or 5,
         )
         return {"resolution": payload.get("resolution")}
@@ -428,7 +467,7 @@ class MiniMaxH3VideoGeneratorTool(BaseTool):
         audio_paths: Optional[list[str]] = None,
         aspect_ratio: str = "9:16",
         ratio: Optional[str] = None,
-        resolution: str = "2K",
+        resolution: Optional[str] = None,
         duration: int | str = 5,
         callback_url: Optional[str] = None,
         aigc_watermark: bool = False,
@@ -483,7 +522,7 @@ class MiniMaxH3VideoGeneratorTool(BaseTool):
                     video_paths=video_paths,
                     audio_paths=audio_paths,
                     ratio=ratio or aspect_ratio,
-                    resolution=resolution,
+                    resolution=resolution or default_minimax_h3_resolution(model),
                     duration=duration,
                     callback_url=callback_url,
                     aigc_watermark=aigc_watermark,
@@ -664,11 +703,14 @@ class MiniMaxHailuo23VideoGeneratorTool(MiniMaxH3VideoGeneratorTool):
 
 
 __all__ = [
+    "MINIMAX_H3_MODEL_SPECS",
     "MiniMaxH3VideoGeneratorTool",
     "MiniMaxH3VideoSchema",
     "MiniMaxHailuo23VideoGeneratorTool",
     "build_minimax_h3_content",
     "build_minimax_h3_payload",
     "build_minimax_v1_payload",
+    "default_minimax_h3_resolution",
     "minimax_api_version",
+    "minimax_h3_spec",
 ]
