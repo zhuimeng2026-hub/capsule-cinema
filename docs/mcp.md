@@ -4,7 +4,7 @@
 
 ## 1. MCP 服务器是什么
 
-仓库内置一个 stdio 传输的 MCP 服务器，把运行时能力暴露为 11 个工具：
+仓库内置一个 stdio 传输的 MCP 服务器，把运行时能力暴露为 15 个工具：
 
 | 工具 | 作用 | 是否花钱 | 是否改文件 |
 | --- | --- | --- | --- |
@@ -19,8 +19,16 @@
 | `repair_scene` | 在既有工作区重生成单个分镜 | **可能调用付费接口** | 是 |
 | `reassemble_workspace` | 修完分镜后重新配音、字幕、合成成片 | 否 | 是 |
 | `inspect_workspace` | 查看既有运行目录的产物、QA 报告、发布检查点 | 否 | 否 |
+| `read_editable_project` | 读取工作区版本、时间线、相对素材路径和可用音色 | 否 | 否 |
+| `preview_edit` | 为指定版本生成局部重绘、替换视频、配音或配音加字幕的候选预览 | **可能调用付费接口** | 是 |
+| `get_edit_job` | 轮询候选预览任务，完成后获取预览 ID 和素材 | 否 | 否 |
+| `render_edit_version` | 把选中的候选预览合成为新的成片 | 否 | 是 |
 
 服务器是**薄适配层**：真正的业务逻辑仍然在 `lib/src/capsules/` 和 `scripts/` 里，所以 MCP、JSON CLI（`scripts/capsule.py`）和 OpenClaw Skill 三条入口共用同一份实现，不会出现行为分叉。
+
+编辑时先调用 `read_editable_project` 获取 `revision`。提交 `preview_edit` 时为每次编辑提供唯一的 `request_id`，收到 `job_id` 后轮询 `get_edit_job`，再将状态为 `ready` 的 `preview_id` 交给 `render_edit_version`。同一请求可用原 `request_id` 查询已生成结果，失败后重新生成需使用新的 ID。局部重绘和视频生成使用配置了 `ARK_API_KEY` 的 Seedream 和 Seedance。配音支持已配置的音色，以及 Windows 已安装的中英文系统音色。付费调用只发生在生成预览时。
+
+预览和成片保存在运行目录的 `work/editable/` 下，素材路径相对于运行目录。每个镜头可选一个画面预览或视频预览，视频优先于同镜头的静态图。配音替换所选镜头的原音轨，提交空对白可静音该镜头。`voice_captions` 默认输出可切换的字幕轨，设置 `burned_in: true` 会烧录字幕。源画面中已经烧录的字幕可通过 `erase_rect` 指定区域擦除。
 
 ## 2. 前置条件
 

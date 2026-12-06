@@ -249,6 +249,56 @@ def build_server() -> Any:
     async def inspect_workspace(workspace_dir: str) -> dict[str, Any]:
         return await tools.inspect_workspace(workspace_dir)
 
+    @server.tool(
+        name="read_editable_project",
+        title="Read an editable project",
+        description=(
+            "Read the revision, timeline, relative asset paths, and available voices of an existing "
+            "output workspace. Use before submitting any edit. Read-only and never calls a paid API."
+        ),
+    )
+    async def read_editable_project(workspace_dir: str) -> dict[str, Any]:
+        return await tools.read_editable_project(workspace_dir)
+
+    @server.tool(
+        name="preview_edit",
+        title="Generate an edit preview",
+        description=(
+            "Generate a candidate shot image, video, voice, or voice-with-captions edit for a project "
+            "revision. Use after reading the project and poll get_edit_job if a job ID is returned. "
+            "Image, video, and some voice providers may charge per preview."
+        ),
+    )
+    async def preview_edit(
+        workspace_dir: str, revision: str, request_id: str, edit: dict[str, Any],
+    ) -> dict[str, Any]:
+        return await tools.preview_edit(workspace_dir, revision, request_id, edit)
+
+    @server.tool(
+        name="get_edit_job",
+        title="Check an edit preview job",
+        description=(
+            "Poll a preview job until it is ready or failed. Use the job ID returned by preview_edit "
+            "to retrieve the candidate's preview ID and assets. Never calls a paid API."
+        ),
+    )
+    async def get_edit_job(workspace_dir: str, job_id: str) -> dict[str, Any]:
+        return await tools.get_edit_job(workspace_dir, job_id)
+
+    @server.tool(
+        name="render_edit_version",
+        title="Render selected edit previews",
+        description=(
+            "Assemble selected ready previews and the remaining original shots into a new final video. "
+            "Use after the user selects their candidates for the current revision. Runs locally with "
+            "FFmpeg and never calls a paid API."
+        ),
+    )
+    async def render_edit_version(
+        workspace_dir: str, revision: str, request_id: str, preview_ids: list[str],
+    ) -> dict[str, Any]:
+        return await tools.render_edit_version(workspace_dir, revision, request_id, preview_ids)
+
     return server
 
 

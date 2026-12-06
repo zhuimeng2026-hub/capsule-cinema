@@ -486,3 +486,70 @@ async def inspect_workspace(workspace_dir: str) -> dict[str, Any]:
         },
         "issues": [],
     }
+
+
+async def _run_edit_tool(tool: str, operation: str, *args: Any) -> dict[str, Any]:
+    import asyncio
+
+    try:
+        from src import editable_project
+        from src.editable_media import ProviderUnavailable
+    except ImportError as exc:
+        return _edit_failure("edit_unavailable", str(exc))
+
+    def invoke() -> dict:
+        if operation in {"read_snapshot", "start_preview"}:
+            load_env()
+        return getattr(editable_project, operation)(*args)
+
+    try:
+        data = await asyncio.to_thread(invoke)
+        if data.get("state") == "failed":
+            return _edit_failure(data["code"], data["message"], data={"state": "failed"})
+        return _envelope(CommandResult(ok=True, returncode=0, stdout="", stderr="", data=data), tool=tool)
+    except editable_project.EditError as exc:
+        return _edit_failure(exc.code, str(exc))
+    except ProviderUnavailable as exc:
+        return _edit_failure("provider_unavailable", str(exc))
+    except ValueError as exc:
+        return _edit_failure("invalid_request", str(exc))
+    except Exception as exc:
+        return _edit_failure("edit_failed", str(exc) or type(exc).__name__)
+
+
+def _edit_failure(code: str, message: str, *, data: dict | None = None) -> dict[str, Any]:
+    payload = _invalid_request(message)
+    payload["status"] = "invalid_request" if code == "invalid_request" else "failed"
+    payload["error"] = {"code": code, "message": message}
+    payload["issues"][0]["code"] = code
+    if data is not None:
+        payload["data"] = data
+    return payload
+
+
+async def read_editable_project(workspace_dir: str) -> dict[str, Any]:
+    return await _run_edit_tool("read_editable_project", "read_snapshot", workspace_dir)
+
+
+async def preview_edit(
+    workspace_dir: str,
+    revision: str,
+    request_id: str,
+    edit: dict[str, Any],
+) -> dict[str, Any]:
+    return await _run_edit_tool("preview_edit", "start_preview", workspace_dir, revision, request_id, edit)
+
+
+async def get_edit_job(workspace_dir: str, job_id: str) -> dict[str, Any]:
+    return await _run_edit_tool("get_edit_job", "get_job", workspace_dir, job_id)
+
+
+async def render_edit_version(
+    workspace_dir: str,
+    revision: str,
+    request_id: str,
+    preview_ids: list[str],
+) -> dict[str, Any]:
+    return await _run_edit_tool(
+        "render_edit_version", "render_version", workspace_dir, revision, request_id, preview_ids,
+    )

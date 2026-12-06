@@ -121,6 +121,7 @@ def run_command(
     cwd: Path | None = None,
     timeout: int = 3600,
     env_overrides: dict[str, str] | None = None,
+    stdin_text: str | None = None,
 ) -> CommandResult:
     """Run a wrapper script synchronously and capture its output."""
     import subprocess
@@ -136,7 +137,7 @@ def run_command(
             [python_bin(), *args],
             cwd=str(cwd or PROJECT_ROOT),
             env=env,
-            stdin=subprocess.DEVNULL,
+            **({"input": stdin_text} if stdin_text is not None else {"stdin": subprocess.DEVNULL}),
             capture_output=True,
             text=True,
             encoding="utf-8",
