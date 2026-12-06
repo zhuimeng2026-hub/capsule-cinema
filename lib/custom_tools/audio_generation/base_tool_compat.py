@@ -9,14 +9,22 @@ plain ``_run`` calls, a minimal BaseTool shim is sufficient.
 from __future__ import annotations
 
 
-try:
-    from crewai.tools import BaseTool as BaseTool  # type: ignore
-except Exception:  # noqa: BLE001
+import os
 
-    class BaseTool:  # type: ignore[no-redef]
-        name: str = ""
-        description: str = ""
-        args_schema = None
 
-        def __init__(self, *args, **kwargs) -> None:
-            del args, kwargs
+class _DirectBaseTool:
+    name: str = ""
+    description: str = ""
+    args_schema = None
+
+    def __init__(self, *args, **kwargs) -> None:
+        del args, kwargs
+
+
+if os.getenv("CAPSULE_CINEMA_DIRECT_MEDIA") == "1":
+    BaseTool = _DirectBaseTool
+else:
+    try:
+        from crewai.tools import BaseTool as BaseTool  # type: ignore
+    except Exception:  # noqa: BLE001
+        BaseTool = _DirectBaseTool

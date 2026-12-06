@@ -60,21 +60,35 @@ def sorted_glob(root: Path, pattern: str) -> list[Path]:
     return sorted(root.glob(pattern))
 
 
-def find_scene_media(workspace: Path, scene: dict[str, Any], display_id: int, kind: str) -> Path | None:
+def find_scene_media(workspace: Path, scene: dict[str, Any], display_id: int, kind: str, *, workspace_only: bool = False) -> Path | None:
+    def select(candidates: list[Path | None]) -> Path | None:
+        if workspace_only:
+            candidates = [
+                path for path in candidates
+                if path and path.resolve().is_relative_to(workspace) and path.is_file()
+            ]
+        return first_existing(candidates)
+
+    def glob(folder: str, pattern: str) -> list[Path]:
+        root = workspace / folder
+        if workspace_only and not root.resolve().is_relative_to(workspace):
+            return []
+        return sorted_glob(root, pattern)
+
     zero_id = max(display_id - 1, 0)
     if kind == "video":
         explicit = resolve_workspace_path(workspace, scene.get("video_path"))
         candidates: list[Path | None] = [
             explicit,
-            *sorted_glob(workspace / "work" / "videos" / "subtitled", f"scene_{zero_id:02d}_*.mp4"),
-            *sorted_glob(workspace / "work" / "videos", f"scene_{display_id:02d}_v*.mp4"),
-            *sorted_glob(workspace / "work" / "videos", f"scene_{zero_id:02d}*.mp4"),
-            *sorted_glob(workspace / "work" / "videos" / "fallback_videos", f"scene_{zero_id:02d}*.mp4"),
+            *glob("work/videos/subtitled", f"scene_{zero_id:02d}_*.mp4"),
+            *glob("work/videos", f"scene_{display_id:02d}_v*.mp4"),
+            *glob("work/videos", f"scene_{zero_id:02d}*.mp4"),
+            *glob("work/videos/fallback_videos", f"scene_{zero_id:02d}*.mp4"),
         ]
-        return first_existing(candidates)
+        return select(candidates)
     if kind == "audio":
         explicit = resolve_workspace_path(workspace, scene.get("audio_path"))
-        return first_existing(
+        return select(
             [
                 explicit,
                 workspace / "work" / "audios" / f"scene_{zero_id:02d}.mp3",
@@ -87,15 +101,18 @@ def find_scene_media(workspace: Path, scene: dict[str, Any], display_id: int, ki
         explicit = resolve_workspace_path(workspace, scene.get("image_path"))
         candidates = [
             explicit,
-            *sorted_glob(workspace / "work" / "images", f"scene_{display_id:02d}_v*.*"),
-            *sorted_glob(workspace / "work" / "images", f"scene_{zero_id:02d}.*"),
-            *sorted_glob(workspace / "work" / "images", f"scene_{display_id:02d}.*"),
+            *glob("work/images", f"scene_{display_id:02d}_v*.*"),
+            *glob("work/images", f"scene_{zero_id:02d}.*"),
+            *glob("work/images", f"scene_{display_id:02d}.*"),
         ]
-        return first_existing(candidates)
+        return select(candidates)
     raise ValueError(f"unsupported media kind: {kind}")
 
 
-def probe_duration(path: Path | None) -> float:
+LOCAL_MEDIA_FORMATS = "mov,matroska,avi,webm,mp3,wav,flac,ogg,aac,image2,png_pipe,jpeg_pipe,webp_pipe"
+
+
+def probe_duration(path: Path | None, *, local_only: bool = False) -> float:
     if not path or not path.exists() or not shutil.which("ffprobe"):
         return 0.0
     proc = subprocess.run(
@@ -103,6 +120,7 @@ def probe_duration(path: Path | None) -> float:
             "ffprobe",
             "-v",
             "error",
+            *(["-protocol_whitelist", "file", "-format_whitelist", LOCAL_MEDIA_FORMATS] if local_only else []),
             "-show_entries",
             "format=duration",
             "-of",
@@ -128,12 +146,14 @@ def as_float(value: Any, default: float = 0.0) -> float:
         return default
 
 
-def build_edit_plan(workspace: str | Path, *, storyboard_path: str | Path | None = None) -> dict[str, Any]:
+def build_edit_plan(workspace: str | Path, *, storyboard_path: str | Path | None = None, workspace_only: bool = False) -> dict[str, Any]:
     workspace_path = require_workspace_under_output(workspace)
     storyboard = Path(storyboard_path).expanduser() if storyboard_path else workspace_path / "storyboard.json"
     if not storyboard.is_absolute():
         storyboard = workspace_path / storyboard
     storyboard = storyboard.resolve(strict=False)
+    if workspace_only and not storyboard.is_relative_to(workspace_path):
+        raise ValueError("storyboard must be inside the workspace")
     data = read_json(storyboard, {})
     scenes = sorted(
         enumerate(get_storyboard_scenes(data), start=1),
@@ -152,11 +172,11 @@ def build_edit_plan(workspace: str | Path, *, storyboard_path: str | Path | None
             continue
         display_id = scene_display_id(scene, fallback)
         planned_duration = as_float(scene.get("duration"), 5.0) or 5.0
-        video_path = find_scene_media(workspace_path, scene, display_id, "video")
-        audio_path = find_scene_media(workspace_path, scene, display_id, "audio")
-        image_path = find_scene_media(workspace_path, scene, display_id, "image")
-        video_duration = probe_duration(video_path)
-        audio_duration = probe_duration(audio_path)
+        video_path = find_scene_media(workspace_path, scene, display_id, "video", workspace_only=workspace_only)
+        audio_path = find_scene_media(workspace_path, scene, display_id, "audio", workspace_only=workspace_only)
+        image_path = find_scene_media(workspace_path, scene, display_id, "image", workspace_only=workspace_only)
+        video_duration = probe_duration(video_path, local_only=workspace_only)
+        audio_duration = probe_duration(audio_path, local_only=workspace_only)
         duration = max(planned_duration, video_duration, audio_duration)
         clip_id = f"scene_{display_id:02d}"
 
@@ -222,7 +242,7 @@ def build_edit_plan(workspace: str | Path, *, storyboard_path: str | Path | None
         "workspace": str(workspace_path),
         "source_storyboard": str(storyboard),
         "export_preset": {
-            "aspect_ratio": data.get("aspect_ratio") or data.get("story", {}).get("aspect_ratio") or "",
+            "aspect_ratio": data.get("aspect_ratio") or (data.get("story") or {}).get("aspect_ratio") or "",
             "duration": round(cursor, 3),
         },
         "timeline": {

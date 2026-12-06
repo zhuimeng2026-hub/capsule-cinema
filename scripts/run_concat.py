@@ -12,6 +12,7 @@
 import argparse
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -82,6 +83,7 @@ def main():
     parser.add_argument("--workspace_dir", required=True, help="工作目录")
     parser.add_argument("--video_files", default=None, help="JSON 列表，指定视频文件路径（按顺序）。不传则自动从 storyboard 读取")
     parser.add_argument("--voice_volume", type=float, default=1.5, help="配音音量（默认 1.5）")
+    parser.add_argument("--prepared_output", help="Assemble prepared clips with their existing audio into this workspace path")
     args = parser.parse_args()
 
     try:
@@ -95,7 +97,7 @@ def main():
 
     # 收集视频路径
     if args.video_files:
-        video_paths = json.loads(args.video_files)
+        video_paths = json.load(sys.stdin) if args.video_files == "-" else json.loads(args.video_files)
     else:
         video_paths = collect_videos_from_storyboard(workspace)
 
@@ -103,9 +105,28 @@ def main():
         print("错误：没有找到可拼接的视频文件")
         sys.exit(1)
 
-    # 收集配音路径
-    audio_paths = collect_audios_from_storyboard(workspace)
+    if args.prepared_output:
+        if not args.video_files:
+            parser.error("--prepared_output requires explicit --video_files")
+        output = require_workspace_under_output(workspace / args.prepared_output)
+        sources = [require_workspace_under_output(workspace / path) for path in video_paths]
+        if not output.is_relative_to(workspace) or any(not path.is_relative_to(workspace) for path in sources):
+            parser.error("Prepared clips and their output must be inside the workspace")
+        if any(not path.is_file() for path in sources):
+            parser.error("A prepared clip is missing")
+        from src.utils.concat_media import concatenate_prepared_videos
 
+        temp_dir = output.parent / "temp_concat"
+        temp_dir.mkdir(exist_ok=True)
+        try:
+            concatenate_prepared_videos([str(path) for path in sources], str(output), temp_dir)
+        except subprocess.CalledProcessError as exc:
+            print(json.dumps({"status": "failed", "error": exc.stderr.decode("utf-8", errors="replace")[-1500:]}, ensure_ascii=False))
+            sys.exit(1)
+        print(json.dumps({"status": "success", "total_segments": len(sources), "output_path": str(output)}, ensure_ascii=False))
+        return
+
+    audio_paths = collect_audios_from_storyboard(workspace)
     final_dir = workspace / "release"
     final_dir.mkdir(parents=True, exist_ok=True)
     output_path = str(final_dir / "final_video.mp4")
