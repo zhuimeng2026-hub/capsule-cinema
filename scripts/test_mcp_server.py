@@ -12,10 +12,12 @@ Run it with:
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import json
+import os
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -24,7 +26,7 @@ for import_root in (PROJECT_ROOT / "lib", PROJECT_ROOT / "scripts"):
         sys.path.insert(0, str(import_root))
 
 
-async def run() -> int:
+async def run(editable_workspace: str | None = None, round_trip: bool = False) -> int:
     try:
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client
@@ -36,6 +38,10 @@ async def run() -> int:
         command=sys.executable,
         args=[str(PROJECT_ROOT / "scripts" / "mcp_server.py")],
         cwd=str(PROJECT_ROOT),
+        env={
+            "PYTHON_BIN": os.environ.get("PYTHON_BIN", sys.executable),
+            **({"PYTHONPATH": os.environ["PYTHONPATH"]} if "PYTHONPATH" in os.environ else {}),
+        },
     )
 
     failures: list[str] = []
@@ -61,6 +67,10 @@ async def run() -> int:
                 "repair_scene",
                 "reassemble_workspace",
                 "inspect_workspace",
+                "read_editable_project",
+                "preview_edit",
+                "get_edit_job",
+                "render_edit_version",
             }
             missing = expected - set(names)
             if missing:
@@ -160,6 +170,9 @@ async def run() -> int:
                 if rejected.get("ok") is not False:
                     failures.append("rejected request reported ok=True")
 
+            if editable_workspace:
+                await _check_editable_workspace(session, editable_workspace, round_trip, failures)
+
     if failures:
         print("\nFAILED:")
         for item in failures:
@@ -168,6 +181,85 @@ async def run() -> int:
 
     print("\nAll MCP checks passed.")
     return 0
+
+
+def _relative_asset(workspace: Path, asset: dict) -> bool:
+    value = asset.get("path")
+    if not isinstance(value, str) or not value:
+        return False
+    windows = PureWindowsPath(value)
+    path = (workspace / value).resolve()
+    return not windows.anchor and ".." not in windows.parts and path.is_relative_to(workspace) and path.is_file()
+
+
+async def _check_editable_workspace(session: Any, workspace_dir: str, round_trip: bool, failures: list[str]) -> None:
+    from uuid import uuid4
+
+    workspace = (PROJECT_ROOT / workspace_dir).resolve()
+    arguments = {"workspace_dir": str(workspace)}
+    envelope = _first_json(await _timed(session, "read_editable_project", arguments)) or {}
+    project = envelope.get("data", {})
+    revision = project.get("revision")
+    shots = project.get("shots", [])
+    assets = project.get("assets", [])
+    if (
+        not envelope.get("ok") or not isinstance(revision, str) or not revision
+        or not shots or not assets
+        or not all({"id", "start_ms", "end_ms"} <= shot.keys() and shot["start_ms"] < shot["end_ms"] for shot in shots)
+        or not all(_relative_asset(workspace, asset) for asset in assets)
+    ):
+        failures.append(f"read_editable_project returned an invalid snapshot: {envelope}")
+        return
+    print(f"read_editable_project -> revision={revision}, shots={len(shots)}, relative assets={len(assets)}")
+    print(f"  first shot: {json.dumps(shots[0], ensure_ascii=True)}")
+    print(f"  first asset: {json.dumps(assets[0], ensure_ascii=True)}")
+    if not round_trip:
+        return
+
+    if not project.get("dialogue"):
+        failures.append("The local edit round trip needs a dialogue slot.")
+        return
+    arguments["revision"] = revision
+    request = uuid4().hex
+    preview = _first_json(await _timed(session, "preview_edit", {
+        **arguments, "request_id": request,
+        "edit": {
+            "kind": "voice", "voice_id": "local_system/zh_female_default", "language": "zh",
+            "dialogue": [{"id": project["dialogue"][0]["id"], "text": ""}],
+            "erase_rect": {"x": 0.2, "y": 0.75, "width": 0.6, "height": 0.15},
+        },
+    })) or {}
+    job_id = preview.get("data", {}).get("job_id")
+    result = preview
+    if job_id:
+        states = []
+        for _ in range(120):
+            result = _first_json(await session.call_tool("get_edit_job", {
+                "workspace_dir": str(workspace), "job_id": job_id,
+            })) or {}
+            state = result.get("data", {}).get("state")
+            if not states or states[-1] != state:
+                states.append(state)
+            if state not in {"queued", "running"}:
+                break
+            await asyncio.sleep(0.9)
+        print(f"get_edit_job -> states={states}")
+    data = result.get("data", {})
+    if not result.get("ok") or not data.get("preview_id") or not data.get("assets") or not all(
+        _relative_asset(workspace, asset) for asset in data["assets"]
+    ):
+        failures.append(f"Preview failed: {result}")
+        return
+    print(f"preview ready -> {data['assets'][0]['path']}")
+
+    envelope = _first_json(await _timed(session, "render_edit_version", {
+        **arguments, "request_id": request, "preview_ids": [data["preview_id"]],
+    })) or {}
+    final = next((asset for asset in envelope.get("data", {}).get("assets", []) if asset["kind"] == "video"), None)
+    if not envelope.get("ok") or not final or not _relative_asset(workspace, final):
+        failures.append(f"Render failed: {envelope}")
+        return
+    print(f"render_edit_version -> {final['path']}")
 
 
 async def _timed(session: Any, tool: str, arguments: dict[str, Any]) -> Any:
@@ -201,4 +293,10 @@ def _first_json(result: Any) -> dict[str, Any] | None:
 
 
 if __name__ == "__main__":
-    raise SystemExit(asyncio.run(run()))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--editable-workspace", help="Existing output workspace to read over stdio")
+    parser.add_argument("--editable-round-trip", action="store_true", help="Also preview and render by muting one shot and erasing a region")
+    args = parser.parse_args()
+    if args.editable_round_trip and not args.editable_workspace:
+        parser.error("--editable-round-trip requires --editable-workspace")
+    raise SystemExit(asyncio.run(run(args.editable_workspace, args.editable_round_trip)))

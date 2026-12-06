@@ -86,8 +86,9 @@ scripts/remotion_video/
 /lib/custom_tools/extract_content/
 /lib/src/utils/feigua_hot_utils.py
 
-# 测试套件仅在本地维护，不进入公开仓库
-tests/
+# 本地测试默认忽略。MCP 编辑工具的回归测试随运行时分发。
+/tests/*
+!/tests/test_editable_project.py
 
 # 非公开渠道适配器（使用中性本地文件名，保留本机但不进入公开仓库）
 /lib/custom_tools/**/local_*_adapter*.py

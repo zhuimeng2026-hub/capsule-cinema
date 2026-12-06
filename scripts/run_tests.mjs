@@ -95,6 +95,8 @@ failures += run(
   "mcp server protocol"
 );
 
+failures += run(python, ["-m", "unittest", "discover", "-s", "tests"], "Python unit tests");
+
 if (failures) {
   console.error(`${failures} check(s) failed.`);
   process.exit(1);
