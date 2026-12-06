@@ -657,6 +657,30 @@ class MiniMaxH3VideoGeneratorTool(BaseTool):
             }
 
 
+class MiniMaxH3MaxVideoGeneratorTool(MiniMaxH3VideoGeneratorTool):
+    """MiniMax H3-Max: fastest and cheapest H3 route (480P/768P, 5-15s)."""
+
+    name: str = "MiniMax H3-Max video generator"
+    description: str = "Generate MiniMax H3-Max V2 videos for low-cost previews and batch trials."
+    default_model: str = "MiniMax-H3-Max"
+
+
+class MiniMaxH3LiteVideoGeneratorTool(MiniMaxH3VideoGeneratorTool):
+    """MiniMax H3-Lite: lowest-cost H3 route for creative exploration."""
+
+    name: str = "MiniMax H3-Lite video generator"
+    description: str = "Generate MiniMax H3-Lite V2 videos for low-cost creative exploration."
+    default_model: str = "MiniMax-H3-Lite"
+
+
+class MiniMaxH3HighspeedVideoGeneratorTool(MiniMaxH3VideoGeneratorTool):
+    """MiniMax H3-Highspeed: balances quality and generation speed."""
+
+    name: str = "MiniMax H3-Highspeed video generator"
+    description: str = "Generate MiniMax H3-Highspeed V2 videos balancing quality and speed."
+    default_model: str = "MiniMax-H3-Highspeed"
+
+
 class MiniMaxHailuo23VideoGeneratorTool(MiniMaxH3VideoGeneratorTool):
     """Hailuo 2.3 on the official MiniMax V1 task API.
 
@@ -706,6 +730,9 @@ __all__ = [
     "MINIMAX_H3_MODEL_SPECS",
     "MiniMaxH3VideoGeneratorTool",
     "MiniMaxH3VideoSchema",
+    "MiniMaxH3MaxVideoGeneratorTool",
+    "MiniMaxH3LiteVideoGeneratorTool",
+    "MiniMaxH3HighspeedVideoGeneratorTool",
     "MiniMaxHailuo23VideoGeneratorTool",
     "build_minimax_h3_content",
     "build_minimax_h3_payload",

@@ -120,6 +120,105 @@ tools:
     cost_tier: high
     capability_source: official_api_contract
 
+  MiniMaxH3MaxVideoGeneratorTool:
+    module: custom_tools.video_generation.minimax_h3_video_generator_tool
+    modality: video
+    provider: minimax_official
+    status: approved
+    model: MiniMax-H3-Max
+    description: MiniMax H3-Max 官方 V2 视频生成；最快最便宜，适合低成本预览与批量尝试
+    best_for: [low_cost_preview, batch_trials, fast_iteration, chinese_prompts]
+    avoid_for: [high_resolution_2k, exact_pixel_dimensions]
+    inputs:
+      prompt: {type: string, required: true}
+      generation_type: {type: string, required: false}
+      output_path: {type: string, required: false}
+      image_path: {type: string, required: false}
+      image_paths: {type: array, required: false}
+      video_paths: {type: array, required: false}
+      audio_paths: {type: array, required: false}
+      aspect_ratio: {type: string, required: false}
+      resolution: {type: string, required: false, options: [480P, 768P]}
+      duration: {type: integer, required: false}
+    outputs: {video: local_file_path}
+    provides:
+      flags: {text_to_video: true, image_to_video: true, first_last_frame: true, native_audio: true}
+      enums: {emotion_expressiveness: high}
+      limits: {duration_options: [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], resolutions: [480P, 768P], aspect_ratios: ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"]}
+    tags: [fast_iteration, low_cost, cinematic, dynamic_motion]
+    strengths: [fastest_h3_route, cheapest_480p_preview, multimodal_reference, first_last_frame]
+    pitfalls: [no_2k_output, minimum_5_seconds, result_URL_expires, text_to_video_cannot_use_adaptive_ratio]
+    qa: [ffprobe output, verify actual dimensions and duration, inspect motion and native audio]
+    requires_env: [MINIMAX_API_KEY]
+    cost_tier: low
+    capability_source: official_api_contract
+
+  MiniMaxH3LiteVideoGeneratorTool:
+    module: custom_tools.video_generation.minimax_h3_video_generator_tool
+    modality: video
+    provider: minimax_official
+    status: approved
+    model: MiniMax-H3-Lite
+    description: MiniMax H3-Lite 官方 V2 视频生成；最低成本的创意探索路线
+    best_for: [low_cost_creative_exploration, batch_trials, chinese_prompts]
+    avoid_for: [high_resolution_2k, adaptive_multimodal_reference]
+    inputs:
+      prompt: {type: string, required: true}
+      generation_type: {type: string, required: false}
+      output_path: {type: string, required: false}
+      image_path: {type: string, required: false}
+      image_paths: {type: array, required: false}
+      video_paths: {type: array, required: false}
+      audio_paths: {type: array, required: false}
+      aspect_ratio: {type: string, required: false}
+      resolution: {type: string, required: false, options: [480P, 768P]}
+      duration: {type: integer, required: false}
+    outputs: {video: local_file_path}
+    provides:
+      flags: {text_to_video: true, image_to_video: true, first_last_frame: true, native_audio: true}
+      enums: {emotion_expressiveness: high}
+      limits: {duration_options: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], resolutions: [480P, 768P], aspect_ratios: ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"]}
+    tags: [low_cost, fast_iteration, cinematic]
+    strengths: [lowest_cost_h3_route, 480p_preview, multimodal_reference, first_last_frame]
+    pitfalls: [no_2k_output, lite_does_not_support_adaptive_multimodal, result_URL_expires, text_to_video_cannot_use_adaptive_ratio]
+    qa: [ffprobe output, verify actual dimensions and duration, inspect motion and native audio]
+    requires_env: [MINIMAX_API_KEY]
+    cost_tier: low
+    capability_source: official_api_contract
+
+  MiniMaxH3HighspeedVideoGeneratorTool:
+    module: custom_tools.video_generation.minimax_h3_video_generator_tool
+    modality: video
+    provider: minimax_official
+    status: approved
+    model: MiniMax-H3-Highspeed
+    description: MiniMax H3-Highspeed 官方 V2 视频生成；质量与速度兼顾
+    best_for: [balanced_quality_speed, low_cost_preview, chinese_prompts]
+    avoid_for: [high_resolution_2k, exact_pixel_dimensions]
+    inputs:
+      prompt: {type: string, required: true}
+      generation_type: {type: string, required: false}
+      output_path: {type: string, required: false}
+      image_path: {type: string, required: false}
+      image_paths: {type: array, required: false}
+      video_paths: {type: array, required: false}
+      audio_paths: {type: array, required: false}
+      aspect_ratio: {type: string, required: false}
+      resolution: {type: string, required: false, options: [480P, 768P]}
+      duration: {type: integer, required: false}
+    outputs: {video: local_file_path}
+    provides:
+      flags: {text_to_video: true, image_to_video: true, first_last_frame: true, native_audio: true}
+      enums: {emotion_expressiveness: high}
+      limits: {duration_options: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], resolutions: [480P, 768P], aspect_ratios: ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"]}
+    tags: [fast_iteration, balanced_quality, cinematic]
+    strengths: [balanced_quality_and_speed, 480p_768p_tiers, multimodal_reference, first_last_frame]
+    pitfalls: [no_2k_output, result_URL_expires, text_to_video_cannot_use_adaptive_ratio]
+    qa: [ffprobe output, verify actual dimensions and duration, inspect motion and native audio]
+    requires_env: [MINIMAX_API_KEY]
+    cost_tier: medium
+    capability_source: official_api_contract
+
   MiniMaxHailuo23VideoGeneratorTool:
     module: custom_tools.video_generation.minimax_h3_video_generator_tool
     modality: video

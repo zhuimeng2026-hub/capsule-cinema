@@ -266,7 +266,7 @@
       "category": "minimax_official",
       "openclaw": true,
       "secret": false,
-      "description": "Optional MiniMax video model override; H3 V2 currently requires MiniMax-H3. Set to MiniMax-Hailuo-2.3 to use the V1 task API instead (text-to-video only, 6 or 10 seconds, up to 1080P)."
+      "description": "Optional MiniMax video model override. Official H3 V2 models: MiniMax-H3, MiniMax-H3-Max, MiniMax-H3-Lite, MiniMax-H3-Highspeed. Set to MiniMax-Hailuo-2.3 to use the V1 task API instead (text-to-video only, 6 or 10 seconds, up to 1080P)."
     },
     {
       "key": "MINIMAX_VIDEO_TIMEOUT_SECONDS",

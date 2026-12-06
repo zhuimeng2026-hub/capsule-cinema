@@ -57,6 +57,24 @@ tools:
     provider: new_api_gateway
     status: local_overlay
     runtime_engine: gateway-seedance2.0
+  MiniMaxH3MaxVideoGeneratorTool:
+    module: custom_tools.video_generation.minimax_h3_video_generator_tool
+    category: video_generation
+    provider: minimax_official
+    status: approved
+    runtime_engine: minimax-h3-max
+  MiniMaxH3LiteVideoGeneratorTool:
+    module: custom_tools.video_generation.minimax_h3_video_generator_tool
+    category: video_generation
+    provider: minimax_official
+    status: approved
+    runtime_engine: minimax-h3-lite
+  MiniMaxH3HighspeedVideoGeneratorTool:
+    module: custom_tools.video_generation.minimax_h3_video_generator_tool
+    category: video_generation
+    provider: minimax_official
+    status: approved
+    runtime_engine: minimax-h3-highspeed
   MiniMaxHailuo23VideoGeneratorTool:
     module: custom_tools.video_generation.minimax_h3_video_generator_tool
     category: video_generation

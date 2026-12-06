@@ -5,7 +5,7 @@ integrations are limited to:
 
 - official Volcengine Ark for image and video generation;
 - official Agnes API for optional free-tier text-to-image and short text-to-video;
-- official MiniMax for image-01 generation, H3 2K video and TTS;
+- official MiniMax for image-01 generation, H3-family video (H3, H3-Max, H3-Lite, H3-Highspeed) and TTS;
 - official Doubao for TTS;
 - RunningHub workflow adapters as public, inspectable examples.
 
@@ -19,6 +19,7 @@ are not cloud channels and remain available.
 | Image generation | `VolcengineImageGeneratorTool` (Seedream 5.0 Pro) | `ARK_API_KEY` |
 | Video generation | `Seedance20VideoGeneratorTool` (Seedance 2.0) | `ARK_API_KEY` |
 | Explicit high-resolution video | `MiniMaxH3VideoGeneratorTool` (MiniMax H3, 2K) | `MINIMAX_API_KEY` |
+| Explicit cheap/fast H3 video | `MiniMaxH3MaxVideoGeneratorTool` (`minimax-h3-max`, 480P/768P, 5-15s), `MiniMaxH3LiteVideoGeneratorTool` (`minimax-h3-lite`), or `MiniMaxH3HighspeedVideoGeneratorTool` (`minimax-h3-highspeed`) | `MINIMAX_API_KEY` |
 | Explicit Hailuo 2.3 video | `MiniMaxHailuo23VideoGeneratorTool` (MiniMax Hailuo 2.3, V1 API) | `MINIMAX_API_KEY` |
 | Image generation with a character reference | `MiniMaxImageGeneratorTool` (MiniMax image-01) | `MINIMAX_API_KEY` |
 | Optional free-tier text-to-image | `AgnesImageGeneratorTool` (Agnes Image 2.1 Flash) | `AGNES_API_KEY` |
@@ -58,13 +59,20 @@ reason to switch providers silently.
 The default complete-video route remains `seedance2.0` at `720p`. MiniMax H3
 is an opt-in high-resolution route selected when the user explicitly requests
 H3, Hailuo-03, 2K, or high resolution, or passes
-`video_engine=minimax-h3`. The H3 V2 contract currently accepts only `2K`; it
-does not expose a low-resolution H3 mode. An H3 run must fail honestly instead
-of silently falling back to 720p or a static preview. The adapter supports
-text-to-video, first-frame and first/last-frame image-to-video, and multimodal
-image/video/audio references. It downloads expiring result URLs immediately
-and keeps only the local path. Optional non-secret configuration variables are
-`MINIMAX_VIDEO_BASE_URL`, `MINIMAX_VIDEO_MODEL`, and
+`video_engine=minimax-h3`. An H3 run must fail honestly instead of silently
+falling back to 720p or a static preview. The H3 V2 contract uses one
+`/v2/video_generation` endpoint and one `content[]` protocol across four
+models. `MiniMax-H3` keeps its original 2K-only behaviour. The three cheaper
+members are explicit-only: pick them by name (`video_engine=minimax-h3-max`,
+`minimax-h3-lite`, or `minimax-h3-highspeed`, aliases `h3max`/`h3lite`/
+`h3highspeed`) and they never enter an automatic selection or fallback chain.
+They cover 480P/768P; H3-Max runs 5-15s while the others run 4-15s. H3-Max is
+the cheapest preview route (480P), H3-Lite the lowest-cost creative
+exploration, and H3-Highspeed balances quality and speed. None supports 2K.
+Text-to-video must use a concrete ratio; H3-Lite does not support `adaptive`
+for multimodal references. Result URLs expire, so the adapter downloads them
+immediately and keeps only the local path. Optional non-secret configuration
+variables are `MINIMAX_VIDEO_BASE_URL`, `MINIMAX_VIDEO_MODEL`, and
 `MINIMAX_VIDEO_TIMEOUT_SECONDS`. Official references:
 [video guide](https://platform.minimaxi.com/docs/guides/video-generation.md),
 [create](https://platform.minimaxi.com/docs/api-reference/video-generation-v2-create.md),
