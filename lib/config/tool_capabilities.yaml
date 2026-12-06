@@ -646,6 +646,36 @@ tools:
     cost_tier: medium
     capability_source: gateway_contract_documented
 
+  NewApiMinimaxH3GatewayVideoGeneratorTool:
+    module: local_channels.minimax_h3_gateway_video
+    modality: video
+    provider: new_api_gateway
+    status: local_overlay
+    model: MiniMax-H3
+    description: MiniMax H3 家族走 new-api 网关 V2 hailuov2 task 通路；需先在网关配好 H3 渠道
+    best_for: [single_gateway_billing, h3_family, explicit_h3_gateway]
+    avoid_for: [automatic_selection, unconfigured_gateway_channel]
+    inputs:
+      prompt: {type: string, required: true}
+      model: {type: string, required: false}
+      generation_type: {type: string, required: false}
+      output_path: {type: string, required: false}
+      image_path: {type: string, required: false}
+      aspect_ratio: {type: string, required: false}
+      resolution: {type: string, required: false}
+      duration: {type: integer, required: false}
+      prompt_expansion_mode: {type: string, required: false}
+    outputs: {video: local_file_path}
+    provides:
+      flags: {text_to_video: true, image_to_video: true, first_last_frame: true, multimodal_reference: true, native_audio: true}
+      limits: {duration_range: [4, 15], resolutions: [480P, 768P, 2K], aspect_ratios: ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"]}
+    tags: [gateway, h3_family]
+    strengths: [single token for the H3 family, gateway-side per-second billing, V2 task protocol]
+    pitfalls: [gateway has no H3 channel yet, V2 endpoints are configurable pending gateway confirmation, unconfigured models are rejected without fallback]
+    requires_env: [NEW_API_BASE, NEW_API_TOKEN]
+    cost_tier: medium
+    capability_source: gateway_contract_documented
+
   NewApiSeedance20VideoGeneratorTool:
     module: local_channels.minimax_gateway_video
     modality: video

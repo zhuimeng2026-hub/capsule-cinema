@@ -386,6 +386,34 @@
       "openclaw": true,
       "secret": false,
       "description": "Optional public workflow app ID override."
+    },
+    {
+      "key": "NEW_API_H3_VIDEO_MODEL",
+      "category": "new_api_gateway",
+      "openclaw": true,
+      "secret": false,
+      "description": "Optional gateway H3 model override; defaults to MiniMax-H3. Must be listed in NEW_API_H3_ALLOWED_MODELS."
+    },
+    {
+      "key": "NEW_API_H3_ALLOWED_MODELS",
+      "category": "new_api_gateway",
+      "openclaw": true,
+      "secret": false,
+      "description": "Comma-separated H3 models enabled on the gateway hailuov2 channel. Empty by default: gateway has no H3 channel yet."
+    },
+    {
+      "key": "NEW_API_H3_SUBMIT_PATH",
+      "category": "new_api_gateway",
+      "openclaw": true,
+      "secret": false,
+      "description": "Gateway V2 H3 submit path; defaults to /v2/video_generation (pending gateway confirmation)."
+    },
+    {
+      "key": "NEW_API_H3_QUERY_PATH",
+      "category": "new_api_gateway",
+      "openclaw": true,
+      "secret": false,
+      "description": "Gateway V2 H3 query path template with {task_id}; defaults to /v2/query/video_generation/{task_id} (pending gateway confirmation)."
     }
   ]
 }

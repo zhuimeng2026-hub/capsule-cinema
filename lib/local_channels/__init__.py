@@ -10,4 +10,4 @@ token are read from the environment when a tool actually runs.
 
 from __future__ import annotations
 
-__all__ = ["new_api_videos", "minimax_gateway_video"]
+__all__ = ["new_api_videos", "minimax_gateway_video", "minimax_h3_gateway_video"]

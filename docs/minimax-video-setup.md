@@ -561,3 +561,65 @@ channel 24 的 `test_model` 设为 `MiniMax-Hailuo-2.3`。视频模型不在
 - 上游视频文件通过 `GET /v1/files/retrieve?file_id=xxx` 换取下载链接，链接有有效期。
 - 四个 MiniMax 渠道共用同一把上游 key，任一渠道触发上游限流会互相影响。
 - `MiniMax-M3` 在 abilities 里 `enabled=false`（本次未动），仍处于禁用状态。
+
+---
+
+## 八、H3 家族与网关
+
+### 8.1 模型规格对照
+
+官方 V2 接口统一用 `POST /v2/video_generation` + 同一套 `content[]` 协议，仅换 `model`。
+影棚已支持四个 H3 家族成员：
+
+| engine key | model | 分辨率 | 时长 | 定位 |
+| --- | --- | --- | --- | --- |
+| `minimax-h3` | `MiniMax-H3` | 768P / **2K** | 4–15s | 画质优先；现有实现保持 2K-only 不变 |
+| `minimax-h3-highspeed` | `MiniMax-H3-Highspeed` | 480P / 768P | 4–15s | 质量与速度兼顾 |
+| `minimax-h3-lite` | `MiniMax-H3-Lite` | 480P / 768P | 4–15s | 最低成本创意探索；不支持 `adaptive` |
+| `minimax-h3-max` | `MiniMax-H3-Max` | 480P / 768P | **5–15s** | 极速生成，最快最便宜 |
+
+官方每秒价（国际站）：`H3-Max 480P` $0.05/s、`H3-Max 768P` $0.08/s、
+`H3 768P` $0.08/s、`H3 2K` $0.13/s。⇒ **H3-Max 480P 是最便宜的预览路线**，
+比 H3 2K 便宜约 2.6 倍。
+
+V2 契约要点：`resolution` 与整数 `duration` 必填；文生视频 `ratio` 必填且不能是
+`adaptive`，图生/首尾帧恒为 `adaptive`；`generate_audio` 默认 `true`，
+`aigc_watermark` 默认 `false`；`extra.prompt_expansion_mode` 是 **H3-Max 专属**
+（`disabled` / `balanced`（默认） / `quality`）。创建返回 `task_id`，
+`GET /v2/query/video_generation/{task_id}` 返回 `{"task": {...}}`，成功后
+`task.content.url` 是有时效的视频地址。
+
+四个官方引擎里，`minimax-h3` 仍是 `high_resolution_explicit`；其余三个是
+`explicit_only`，必须显式 `video_engine=minimax-h3-max` / `-lite` / `-highspeed`
+（或别名 `h3max` / `h3lite` / `h3highspeed`）才用，不参与自动选择与降级链。
+
+### 8.2 网关侧现状（重要）
+
+远程网关 `https://aikey4k.mengxa.com:8443` 的 `/api/pricing` 目前列出的 MiniMax
+视频模型只有 Hailuo 2.3 / 2.3-Fast / 02 与 T2V/I2V/S2V-01，**连 `MiniMax-H3` 都没有，
+更没有 H3-Max**。⇒ 网关 H3 渠道由用户另行安排，本次不在网关侧新增渠道。
+
+网关代码侧已有 `relay/channel/task/hailuov2/` 适配器（H3 专用，实现了
+`EstimateBilling`，按秒 + 分辨率计倍率，比 V1 家族按次固定价精确），只是还没配渠道。
+
+### 8.3 代码已就绪，等渠道补上
+
+影棚侧已加 `gateway-minimax-h3` 引擎与 `NewApiMinimaxH3GatewayVideoGeneratorTool`
+（适配层在 `lib/local_channels/minimax_h3_gateway_video.py`，非官方 overlay）。
+要点：
+
+- **V2 不是 V1 的三个端点**：网关 V1 家族走 `/v1/videos` 提交 → 轮询 → `/content`；
+  H3 走网关的 `hailuov2` V2 task 通路，**不假设 V1 端点同样成立**。网关源码不在本仓库，
+  V2 端点做成可配置：`NEW_API_H3_SUBMIT_PATH` 默认 `/v2/video_generation`、
+  `NEW_API_H3_QUERY_PATH` 默认 `/v2/query/video_generation/{task_id}`，**待网关侧确认**。
+- **网关当前没有 H3 渠道 ⇒ 明确报错**：默认 `NEW_API_H3_ALLOWED_MODELS` 为空，
+  任何 H3 模型都会在被计费提交前被拒绝（提示先配网关 hailuov2 渠道），不静默降级、
+  不假装成功。渠道补上后，把模型名写进 `NEW_API_H3_ALLOWED_MODELS` 即可走网关，无需改代码。
+- **metadata 覆盖式契约**：网关把整个 `metadata` 覆盖式反序列化进上游请求，
+  所以 `model` 与 `prompt` 必须在 `metadata` 里**重复写一遍**，否则上游收到空值。
+- **首帧图只走 `metadata.first_frame_image`**；顶层 `image` / `images` 被静默忽略。
+- **错误藏 HTTP 200**：查 body 的 `error` / `code`；上游额度耗尽 `code: "2056"`
+  单独识别为「额度不足」且不重试。
+
+相关非密钥环境变量：`NEW_API_H3_ALLOWED_MODELS`、`NEW_API_H3_VIDEO_MODEL`、
+`NEW_API_H3_SUBMIT_PATH`、`NEW_API_H3_QUERY_PATH`（值只在 `.env`，不进仓库）。

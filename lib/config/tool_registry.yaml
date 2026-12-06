@@ -57,6 +57,14 @@ tools:
     provider: new_api_gateway
     status: local_overlay
     runtime_engine: gateway-seedance2.0
+  # H3 V2 gateway path (hailuov2 adapter). Needs a gateway H3 channel; the
+  # tool rejects unconfigured models instead of falling back to /v1/videos.
+  NewApiMinimaxH3GatewayVideoGeneratorTool:
+    module: local_channels.minimax_h3_gateway_video
+    category: video_generation
+    provider: new_api_gateway
+    status: local_overlay
+    runtime_engine: gateway-minimax-h3
   MiniMaxH3MaxVideoGeneratorTool:
     module: custom_tools.video_generation.minimax_h3_video_generator_tool
     category: video_generation
