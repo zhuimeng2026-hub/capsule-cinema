@@ -312,13 +312,16 @@ async def produce_video(
     aspect_ratio: str | None = None,
     storyboard_only: bool = False,
     output_dir: str | None = None,
+    storyboard_path: str | None = None,
 ) -> dict[str, Any]:
     """Produce a short video from a free-text requirement.
 
     This is the general route when no specific capsule fits. It may call paid
     providers for images, video, and voice. Use ``storyboard_only`` to get a
     storyboard and shot list without generating any media, which is the
-    cheapest way to confirm the direction first.
+    cheapest way to confirm the direction first. Pass ``storyboard_path`` to
+    lock a rea-video storyboard: the studio skips the planner and uses that
+    shot list verbatim, on the general route as well as with a capsule.
     """
     load_env()
     if not (requirements or "").strip():
@@ -332,6 +335,17 @@ async def produce_video(
         target = resolve_output_dir(output_dir, default_name="mcp_video_run")
     except ValueError as exc:
         return _invalid_request(str(exc))
+
+    # Validate the locked storyboard up front with the same rules the flow uses
+    # when it reads it, so a bad path fails as a readable invalid_argument here
+    # instead of blowing up mid-run. Reuse the resolved absolute path downstream.
+    if storyboard_path:
+        from src.contracts.locked_storyboard import validate_locked_storyboard_path
+
+        try:
+            storyboard_path = str(validate_locked_storyboard_path(storyboard_path))
+        except ValueError as exc:
+            return _invalid_request(str(exc))
 
     args = [
         str(SCRIPTS_DIR / "run_video.py"),
@@ -351,6 +365,8 @@ async def produce_video(
         args += ["--aspect_ratio", aspect_ratio]
     if storyboard_only:
         args.append("--storyboard_only")
+    if storyboard_path:
+        args += ["--storyboard_path", storyboard_path]
 
     result = await run_command_async(args, timeout=3600)
     payload = _envelope(result, tool="produce_video")

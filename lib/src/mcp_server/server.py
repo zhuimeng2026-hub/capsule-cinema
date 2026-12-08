@@ -178,7 +178,9 @@ def build_server() -> Any:
             "route, optionally bound to a capsule for its contract and defaults. May "
             "call PAID providers and can take many minutes. Set storyboard_only=true "
             "to get a shot list and storyboard without generating any media, which is "
-            "the cheapest way to confirm direction first."
+            "the cheapest way to confirm direction first. Pass storyboard_path "
+            "to lock a rea-video storyboard: the studio uses that shot list "
+            "verbatim instead of re-planning it."
         ),
     )
     async def produce_video(
@@ -189,6 +191,7 @@ def build_server() -> Any:
         aspect_ratio: str | None = None,
         storyboard_only: bool = False,
         output_dir: str | None = None,
+        storyboard_path: str | None = None,
     ) -> dict[str, Any]:
         return await tools.produce_video(
             requirements,
@@ -198,6 +201,7 @@ def build_server() -> Any:
             aspect_ratio,
             storyboard_only,
             output_dir,
+            storyboard_path,
         )
 
     @server.tool(

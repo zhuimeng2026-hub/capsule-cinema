@@ -24,6 +24,7 @@ from src.contracts import (
     normalize_storyboard_document,
     set_storyboard_scenes,
 )
+from src.contracts.locked_storyboard import validate_locked_storyboard_path
 from src.utils.output_paths import get_output_base_dir
 
 # Agno 负责规划，canonical runtime generators 负责实际生成和后处理。
@@ -40,7 +41,6 @@ IMAGE_ENGINE_CLASS_TO_RUNTIME = {
 IMAGE_FALLBACK_VIDEO_SENTINELS = {'none_for_default_route', 'image-fallback', 'image_fallback'}
 STILL_IMAGE_KEN_BURNS_ROUTE = 'still_images_with_ken_burns'
 UNIQUE_IMAGE2_MICRO_CUT_ROUTE = 'unique_image2_keyframes_with_micro_cuts'
-MAX_LOCKED_STORYBOARD_BYTES = 5 * 1024 * 1024
 REQUIRED_PLANNING_RESULTS = {
     'plan_result',
     'story_result',
@@ -261,15 +261,7 @@ class AgnoGeneralVideoFlow(BaseVideoFlow):
         target_duration: int,
     ) -> Dict[str, Any]:
         """Load a validated storyboard and construct the crew-compatible result."""
-        path = Path(storyboard_path).expanduser()
-        try:
-            path = path.resolve(strict=True)
-        except FileNotFoundError as exc:
-            raise ValueError(f"locked storyboard does not exist: {path}") from exc
-        if not path.is_file() or path.suffix.lower() != '.json':
-            raise ValueError("locked storyboard_path must point to a JSON file")
-        if path.stat().st_size > MAX_LOCKED_STORYBOARD_BYTES:
-            raise ValueError("locked storyboard exceeds the 5 MiB limit")
+        path = validate_locked_storyboard_path(storyboard_path)
         try:
             source_bytes = path.read_bytes()
             source = json.loads(source_bytes.decode('utf-8'))

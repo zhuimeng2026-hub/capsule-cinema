@@ -353,6 +353,11 @@ def main():
     parser.add_argument("--user_reference_images", default=None, help="参考图片路径（JSON 列表）")
     parser.add_argument("--douyin_text", default=None, help="抖音参考文本")
     parser.add_argument("--storyboard_only", action="store_true", help="只生成分镜，不执行视频生成")
+    parser.add_argument(
+        "--storyboard_path",
+        default=None,
+        help="锁定分镜 JSON 路径；提供时跳过规划器直接使用传入的逐镜分镜（无 capsule 的通用路线同样可用）",
+    )
     parser.add_argument("--capsule", default=None, help="active 胶囊目录包短名；会将胶囊合同注入本次生成")
     parser.add_argument(
         "--capsule_params_json",
@@ -386,7 +391,10 @@ def main():
     capsule_lifecycle_bundle = None
     capsule_lifecycle_context = None
     capsule_lifecycle_control = None
-    capsule_params = {}
+    capsule_params = parse_json_object_arg(
+        args.capsule_params_json, "--capsule_params_json"
+    )
+    storyboard_path = args.storyboard_path or capsule_params.get("storyboard_path") or ""
     if args.capsule:
         from capsule_runtime import (
             build_capsule_prompt,
@@ -396,9 +404,6 @@ def main():
         )
 
         capsule = load_capsule(args.capsule)
-        capsule_params = parse_json_object_arg(
-            args.capsule_params_json, "--capsule_params_json"
-        )
         if args.aspect_ratio:
             capsule_params.setdefault("aspect_ratio", args.aspect_ratio)
         if args.target_duration:
@@ -530,12 +535,12 @@ def main():
         kwargs["capsule_category"] = capsule.get("category")
         kwargs["capsule_config"] = capsule.get("config") or {}
         kwargs["capsule_params"] = capsule_params
-        if capsule_params.get("storyboard_path"):
-            kwargs["storyboard_path"] = capsule_params["storyboard_path"]
         if capsule_preflight_report:
             kwargs["capsule_preflight_report"] = capsule_preflight_report
         if capsule_execution_plan:
             kwargs["capsule_execution_plan"] = capsule_execution_plan
+    if storyboard_path:
+        kwargs["storyboard_path"] = storyboard_path
 
     from src.contracts.production_contract import (
         append_decision,

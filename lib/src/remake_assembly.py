@@ -24,7 +24,11 @@ import numpy as np
 
 from . import video_package as vp
 
+# This side's schema constant. rea-video carries its own copy in
+# `rea_video/integrations/capsule_cinema.py`; the two are independent
+# distributions, so we negotiate versions instead of sharing a package.
 HANDOFF_SCHEMA = "rea_video.remake_handoff.v1"
+KNOWN_HANDOFF_SCHEMAS = frozenset({HANDOFF_SCHEMA, "rea_video.remake_handoff.v2"})
 MAX_SPEEDUP = 3.0  # a generated clip is retimed to the shot length, up to this much faster
 MAX_SLOWDOWN = 1.25  # and up to this much slower; past that the remainder is trimmed or held
 WARP_W = 96  # width the motion of a clip is measured at
@@ -39,13 +43,40 @@ def _ff(args: list[str], cwd: Path | None = None) -> None:
     subprocess.run(["ffmpeg", "-v", "error", "-y", *args], check=True, cwd=cwd)
 
 
+def _known_handoff_schema(data: dict[str, Any]) -> bool:
+    """True when the handoff's schema (or its compat declaration) is one we handle.
+
+    `schema` is the version rea-video wrote. A newer writer may also emit
+    `schema_compat` naming an older version it stays compatible with; honour it
+    so a version bump on the rea-video side alone cannot break assembly.
+    """
+    schema = data.get("schema")
+    if schema in KNOWN_HANDOFF_SCHEMAS:
+        return True
+    compat = data.get("schema_compat")
+    if isinstance(compat, str):
+        return compat in KNOWN_HANDOFF_SCHEMAS
+    if isinstance(compat, dict):
+        return compat.get("schema") in KNOWN_HANDOFF_SCHEMAS
+    if isinstance(compat, (list, tuple)):
+        return any(item in KNOWN_HANDOFF_SCHEMAS for item in compat)
+    return False
+
+
 def load_handoff(root: Path) -> dict[str, Any]:
     path = root / "remake" / "handoff.json"
     if not path.is_file():
         raise AssemblyError(f"no remake handoff in {root}: run `scripts/remake_reference.py prepare {root}` first")
     data = json.loads(path.read_text(encoding="utf-8"))
-    if data.get("schema") != HANDOFF_SCHEMA:
-        raise AssemblyError(f"{path}: unknown handoff schema {data.get('schema')!r}; update rea-video and Capsule Cinema")
+    if not isinstance(data, dict) or not _known_handoff_schema(data):
+        schema = data.get("schema") if isinstance(data, dict) else None
+        raise AssemblyError(
+            f"{path}: unknown handoff schema {schema!r}; "
+            f"supported={sorted(KNOWN_HANDOFF_SCHEMAS)} "
+            f"(Capsule Cinema HANDOFF_SCHEMA={HANDOFF_SCHEMA!r} in lib/src/remake_assembly.py; "
+            "rea-video HANDOFF_SCHEMA in rea_video/integrations/capsule_cinema.py); "
+            "update rea-video and Capsule Cinema together if this is a new version"
+        )
     return data
 
 
