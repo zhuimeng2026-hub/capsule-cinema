@@ -30,6 +30,17 @@
 
 预览和成片保存在运行目录的 `work/editable/` 下，素材路径相对于运行目录。每个镜头可选一个画面预览或视频预览，视频优先于同镜头的静态图。配音替换所选镜头的原音轨，提交空对白可静音该镜头。`voice_captions` 默认输出可切换的字幕轨，设置 `burned_in: true` 会烧录字幕。源画面中已经烧录的字幕可通过 `erase_rect` 指定区域擦除。
 
+局部重绘和视频替换的后端由 `CAPSULE_IMAGE_PROVIDER` / `CAPSULE_VIDEO_PROVIDER` 选择：
+
+| 变量 | 值 | 说明 |
+| --- | --- | --- |
+| `CAPSULE_IMAGE_PROVIDER` | `newapi` | `image_region` 走 new-api 的 MiniMax `image-01`（`/v1/images/generations`），需要 `MINIMAX_API_KEY`、`MINIMAX_IMAGE_BASE_URL`、`MINIMAX_IMAGE_USE_GATEWAY=1` |
+| `CAPSULE_IMAGE_PROVIDER` | `ark` | 默认兼容路径，走火山方舟 Seedream，需要 `ARK_API_KEY` |
+| `CAPSULE_VIDEO_PROVIDER` | `gateway` | `video` 替换走 new-api 的 MiniMax Hailuo 2.3（`/v1/videos`），需要 `NEW_API_BASE`、`NEW_API_TOKEN` |
+| `CAPSULE_VIDEO_PROVIDER` | `ark` | 默认兼容路径，走火山方舟 Seedance，需要 `ARK_API_KEY` |
+
+`CAPSULE_IMAGE_REFERENCE_TYPE`（`object` / `character`）控制 MiniMax 主体参考类型；换产品图用 `object`，换头像可用 `character`。网关没有 Seedance/H3 渠道时不要选对应引擎，应用不会静默降级。
+
 ## 2. 前置条件
 
 ```bash

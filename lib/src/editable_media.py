@@ -86,10 +86,68 @@ def region_box(rect: dict, width: int, height: int) -> tuple[int, int, int, int]
     return left, top, min(width, right), min(height, bottom)
 
 
+def _env(name: str, default: str = "") -> str:
+    return os.getenv(name, default).strip()
+
+
+def _truthy(value: str) -> bool:
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def image_provider() -> str:
+    """Resolve the image backend for editable previews.
+
+    Default stays backward compatible: an ARK key selects Seedream; the new-api
+    route is selected explicitly or when only gateway credentials are present.
+    """
+    configured = _env("CAPSULE_IMAGE_PROVIDER")
+    if configured:
+        if configured not in {"newapi", "ark"}:
+            raise ValueError("CAPSULE_IMAGE_PROVIDER must be newapi or ark")
+        return configured
+    if _env("ARK_API_KEY"):
+        return "ark"
+    if _env("MINIMAX_API_KEY") and _env("MINIMAX_IMAGE_BASE_URL") and _truthy(_env("MINIMAX_IMAGE_USE_GATEWAY")):
+        return "newapi"
+    return "ark"
+
+
+def require_image_provider() -> None:
+    if image_provider() == "newapi":
+        missing = [name for name in ("MINIMAX_API_KEY", "MINIMAX_IMAGE_BASE_URL") if not _env(name)]
+        if missing:
+            raise ProviderUnavailable("new-api image editing requires " + ", ".join(missing))
+        if not _truthy(_env("MINIMAX_IMAGE_USE_GATEWAY")):
+            raise ProviderUnavailable("new-api image editing requires MINIMAX_IMAGE_USE_GATEWAY=1")
+    elif not _env("ARK_API_KEY"):
+        raise ProviderUnavailable("Seedream image editing requires ARK_API_KEY.")
+
+
+def video_provider() -> str:
+    """Resolve the video backend for editable previews."""
+    configured = _env("CAPSULE_VIDEO_PROVIDER")
+    if configured:
+        if configured not in {"gateway", "ark"}:
+            raise ValueError("CAPSULE_VIDEO_PROVIDER must be gateway or ark")
+        return configured
+    if _env("ARK_API_KEY"):
+        return "ark"
+    if _env("NEW_API_BASE") and _env("NEW_API_TOKEN"):
+        return "gateway"
+    return "ark"
+
+
+def require_video_provider() -> None:
+    if video_provider() == "gateway":
+        missing = [name for name in ("NEW_API_BASE", "NEW_API_TOKEN") if not _env(name)]
+        if missing:
+            raise ProviderUnavailable("new-api video editing requires " + ", ".join(missing))
+    elif not _env("ARK_API_KEY"):
+        raise ProviderUnavailable("Seedance video editing requires ARK_API_KEY.")
+
+
 def repaint(source: Path, reference: Path | None, edit: dict, output: Path, request_id: str) -> None:
     from PIL import Image, ImageOps
-
-    from custom_tools.image_generation.volcengine_image_generator_tool import VolcengineImageGeneratorTool
 
     with Image.open(source) as image:
         original = ImageOps.exif_transpose(image).convert("RGB")
@@ -103,13 +161,31 @@ def repaint(source: Path, reference: Path | None, edit: dict, output: Path, requ
     if reference:
         with Image.open(reference) as reference_image:
             reference_image.verify()
-    result = VolcengineImageGeneratorTool()._run(
-        prompt=f"Edit the first reference image as requested. Return only the edited crop. {edit['prompt']}",
-        output_path=str(generated), aspect_ratio=ratio, output_format="jpeg",
-        reference_image_path=str(crop),
-        reference_image_paths=[str(reference)] if reference else None,
-        request_id=request_id,
-    )
+
+    if image_provider() == "newapi":
+        from custom_tools.image_generation.minimax_image_generator_tool import MiniMaxImageGeneratorTool
+
+        result = MiniMaxImageGeneratorTool()._run(
+            prompt=(
+                "Generate only the replacement region described below. "
+                "Use the reference image as the subject to place in this region. "
+                f"{edit['prompt']}"
+            ),
+            output_path=str(generated),
+            aspect_ratio=ratio,
+            reference_image_path=str(reference or crop),
+            reference_type=_env("CAPSULE_IMAGE_REFERENCE_TYPE", "object"),
+        )
+    else:
+        from custom_tools.image_generation.volcengine_image_generator_tool import VolcengineImageGeneratorTool
+
+        result = VolcengineImageGeneratorTool()._run(
+            prompt=f"Edit the first reference image as requested. Return only the edited crop. {edit['prompt']}",
+            output_path=str(generated), aspect_ratio=ratio, output_format="jpeg",
+            reference_image_path=str(crop),
+            reference_image_paths=[str(reference)] if reference else None,
+            request_id=request_id,
+        )
     _check_provider_result(result, generated)
     with Image.open(generated) as image:
         original.paste(ImageOps.fit(image.convert("RGB"), (width, height)), box[:2])
@@ -117,21 +193,39 @@ def repaint(source: Path, reference: Path | None, edit: dict, output: Path, requ
 
 
 def replace_video(image: Path | None, edit: dict, output: Path, duration: float, ratio: str) -> None:
-    from custom_tools.video_generation.volcengine_seedance_video_generator_tool import (
-        VolcengineSeedanceVideoGeneratorTool,
-    )
     from src.video_engines import require_engine_spec
 
-    tool = VolcengineSeedanceVideoGeneratorTool()
-    spec = require_engine_spec(tool.engine_key)
-    minimum, maximum = spec.duration_range
-    result = tool._run(
-        prompt=edit["prompt"], generation_type="image_to_video" if image else "text_to_video",
-        image_path=str(image) if image else None, output_dir=str(output.parent), output_path=str(output),
-        duration=min(maximum, max(minimum, round(duration))),
-        aspect_ratio=ratio if ratio in spec.cap("aspect_ratios") else "adaptive",
-        generate_audio=False,
-    )
+    if video_provider() == "gateway":
+        from local_channels.minimax_gateway_video import NewApiMinimaxHailuo23VideoGeneratorTool
+
+        tool = NewApiMinimaxHailuo23VideoGeneratorTool()
+        spec = require_engine_spec(tool.engine_key)
+        supported = set(spec.cap("aspect_ratios") or [])
+        seconds = 6 if duration <= 8 else 10
+        result = tool._run(
+            prompt=edit["prompt"],
+            generation_type="image_to_video" if image else "text_to_video",
+            image_path=str(image) if image else None,
+            output_path=str(output),
+            duration=seconds,
+            aspect_ratio=ratio if ratio in supported else "9:16",
+            resolution=(spec.cap("resolutions") or ["768P"])[0],
+        )
+    else:
+        from custom_tools.video_generation.volcengine_seedance_video_generator_tool import (
+            VolcengineSeedanceVideoGeneratorTool,
+        )
+
+        tool = VolcengineSeedanceVideoGeneratorTool()
+        spec = require_engine_spec(tool.engine_key)
+        minimum, maximum = spec.duration_range
+        result = tool._run(
+            prompt=edit["prompt"], generation_type="image_to_video" if image else "text_to_video",
+            image_path=str(image) if image else None, output_dir=str(output.parent), output_path=str(output),
+            duration=min(maximum, max(minimum, round(duration))),
+            aspect_ratio=ratio if ratio in spec.cap("aspect_ratios") else "adaptive",
+            generate_audio=False,
+        )
     _check_provider_result(result, output)
     if not video_info(output):
         raise ProviderUnavailable("The video provider did not produce a playable video stream")

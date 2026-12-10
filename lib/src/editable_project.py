@@ -212,10 +212,13 @@ def load_project(workspace_dir: str) -> Project:
         asset_versions.append((item["path"], info.st_size, info.st_mtime_ns))
 
     image_reason = ""
-    if not os.getenv("ARK_API_KEY", "").strip():
-        image_reason = "Seedream image editing requires ARK_API_KEY."
-    elif not any("image" in shot.paths for shot in shots.values()):
-        image_reason = "This workspace has no shot images."
+    try:
+        media.require_image_provider()
+    except media.ProviderUnavailable as exc:
+        image_reason = str(exc)
+    else:
+        if not any("image" in shot.paths for shot in shots.values()):
+            image_reason = "This workspace has no shot images."
     snapshot = {
         "revision": _digest([source_hash, shot_rows, asset_versions]),
         "duration_ms": max((shot.end_ms for shot in shots.values()), default=0),
@@ -374,8 +377,7 @@ def _validate_edit(project: Project, edit: dict) -> tuple[dict, Path | None, Pat
                 if reference.suffix.lower() not in {".jpg", ".jpeg", ".png", ".webp"}:
                     raise ValueError("reference_path must name a PNG, JPEG, or WebP image")
                 normalized["reference_path"] = raw_path.as_posix()
-            if not os.getenv("ARK_API_KEY", "").strip():
-                raise media.ProviderUnavailable("Seedream image editing requires ARK_API_KEY.")
+            media.require_image_provider()
             if not shot_image:
                 raise ValueError(f"Shot {shot_id} has no source image")
             return normalized, shot_image, reference
@@ -393,8 +395,7 @@ def _validate_edit(project: Project, edit: dict) -> tuple[dict, Path | None, Pat
                 raise ValueError("image_preview_id must identify an image preview for the same shot")
             shot_image = _local_file(project.workspace, prior["assets"][0]["path"], required=True)
             normalized["image_preview_id"] = preview_id
-        if not os.getenv("ARK_API_KEY", "").strip():
-            raise media.ProviderUnavailable("Seedance video editing requires ARK_API_KEY.")
+        media.require_video_provider()
         if mode == "image" and not shot_image:
             raise ValueError(f"Shot {shot_id} has no image for image-to-video")
         _ffmpeg_available()

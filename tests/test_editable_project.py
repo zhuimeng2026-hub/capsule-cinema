@@ -22,7 +22,19 @@ class EditableProjectTest(unittest.IsolatedAsyncioTestCase):
         root.mkdir(exist_ok=True)
         temp = self.enterContext(tempfile.TemporaryDirectory(prefix="test-editable-", dir=root))
         self.enterContext(patch.object(tools, "load_env"))
-        self.enterContext(patch.dict(os.environ, {"ARK_API_KEY": ""}))
+        # Some custom-tool modules call dotenv.load_dotenv() at import time, which
+        # can pull a developer's gateway switches into os.environ. Keep the
+        # default (official ARK) path under test regardless of local .env.
+        self.enterContext(patch.dict(os.environ, {
+            "ARK_API_KEY": "",
+            "CAPSULE_IMAGE_PROVIDER": "",
+            "CAPSULE_VIDEO_PROVIDER": "",
+            "MINIMAX_API_KEY": "",
+            "MINIMAX_IMAGE_BASE_URL": "",
+            "MINIMAX_IMAGE_USE_GATEWAY": "",
+            "NEW_API_BASE": "",
+            "NEW_API_TOKEN": "",
+        }))
         self.enterContext(patch.object(
             media, "run_provider",
             side_effect=lambda workspace, operation, **kwargs: getattr(media, operation)(**kwargs),
