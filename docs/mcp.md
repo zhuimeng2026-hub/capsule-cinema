@@ -20,15 +20,61 @@
 | `reassemble_workspace` | 修完分镜后重新配音、字幕、合成成片 | 否 | 是 |
 | `inspect_workspace` | 查看既有运行目录的产物、QA 报告、发布检查点 | 否 | 否 |
 | `read_editable_project` | 读取工作区版本、时间线、相对素材路径和可用音色 | 否 | 否 |
-| `preview_edit` | 为指定版本生成局部重绘、替换视频、配音或配音加字幕的候选预览 | **可能调用付费接口** | 是 |
+| `preview_edit` | 为指定版本生成局部重绘、本地透明图合成、替换视频、本地推拉、配音或配音加字幕的候选预览 | **仅 AI 类调用付费接口** | 是 |
 | `get_edit_job` | 轮询候选预览任务，完成后获取预览 ID 和素材 | 否 | 否 |
 | `render_edit_version` | 把选中的候选预览合成为新的成片 | 否 | 是 |
 
 服务器是**薄适配层**：真正的业务逻辑仍然在 `lib/src/capsules/` 和 `scripts/` 里，所以 MCP、JSON CLI（`scripts/capsule.py`）和 OpenClaw Skill 三条入口共用同一份实现，不会出现行为分叉。
 
-编辑时先调用 `read_editable_project` 获取 `revision`。提交 `preview_edit` 时为每次编辑提供唯一的 `request_id`，收到 `job_id` 后轮询 `get_edit_job`，再将状态为 `ready` 的 `preview_id` 交给 `render_edit_version`。同一请求可用原 `request_id` 查询已生成结果，失败后重新生成需使用新的 ID。局部重绘和视频生成使用配置了 `ARK_API_KEY` 的 Seedream 和 Seedance。配音支持已配置的音色，以及 Windows 已安装的中英文系统音色。付费调用只发生在生成预览时。
+编辑时先调用 `read_editable_project` 获取 `revision`。提交 `preview_edit` 时为每次编辑提供唯一的 `request_id`，收到 `job_id` 后轮询 `get_edit_job`，再将状态为 `ready` 的 `preview_id` 交给 `render_edit_version`。同一请求可用原 `request_id` 查询已生成结果，失败后重新生成需使用新的 ID。AI 局部重绘和视频生成走 new-api 网关（或兼容的 Seedream/Seedance）；`local_composite` 与 `local_kenburns` 为纯本地、零费用编辑。配音支持已配置的音色，以及 Windows 已安装的中英文系统音色。付费调用只发生在生成 AI 类预览时。
 
 预览和成片保存在运行目录的 `work/editable/` 下，素材路径相对于运行目录。每个镜头可选一个画面预览或视频预览，视频优先于同镜头的静态图。配音替换所选镜头的原音轨，提交空对白可静音该镜头。`voice_captions` 默认输出可切换的字幕轨，设置 `burned_in: true` 会烧录字幕。源画面中已经烧录的字幕可通过 `erase_rect` 指定区域擦除。
+
+### 零成本的本地编辑（不调用付费接口）
+
+除 AI 重绘/图生视频外，还有两类完全本地、零费用的编辑，适合"已有透明素材图、只需贴回并让画面动起来"的场景：
+
+| `edit.kind` | 作用 | 关键字段 |
+| --- | --- | --- |
+| `local_composite` | 把工作区内的透明 PNG 贴到镜头关键帧上；可选先用 FFmpeg `delogo` 擦掉原主体 | `shot_id`（单镜 ID 或 `"*"` 全部）、`overlay` / `overlay_pool`、`placement`、`erase_rect` |
+| `video` + `mode=local_kenburns` | 把静态图用 FFmpeg `zoompan` 缓慢推拉成动态片段 | `shot_id`（单镜或 `"*"`）、`image_preview_id`（可选，指向已有图片预览） |
+
+**单镜贴一张图**：
+
+```json
+{
+  "kind": "local_composite", "shot_id": "scene_03",
+  "overlay": "inputs/angel.png",
+  "placement": {"x": 0.55, "y": 0.92, "height": 0.55}
+}
+```
+
+`placement` 为归一化坐标：`x` 是主体水平中心，`y` 是主体底边，`height` 是主体占画面高度的比例。`overlay` 必须是工作区内相对路径的 PNG/JPEG/WebP（PNG 需带透明通道）。
+
+**批量：素材池轮换贴满所有镜头**（备多张图就能整片替换，零费用）：
+
+```json
+{
+  "kind": "local_composite", "shot_id": "*",
+  "overlay_pool": ["inputs/angel1.png", "inputs/angel2.png", "inputs/angel3.png"],
+  "placement": {"x": 0.55, "y": 0.92, "height": 0.55}
+}
+```
+
+`overlay_pool` 按镜头顺序轮换使用。批量预览返回带 `shot_id` 的多张图，直接把该 `preview_id` 交给 `render_edit_version` 即可整片替换；若要让画面动起来，再提交一条 `{"kind":"video","shot_id":"*","mode":"local_kenburns","prompt":""}`（`shot_id="*"` 时 `prompt` 可留空）。
+
+这套本地能力对应"把视频里每个镜头的主角换成指定形象，并且不消耗图生视频额度"的完整流程：`local_composite`（贴素材）→ `local_kenburns`（推拉动起来）→ `render_edit_version`（拼回成片、保留原音轨）。
+
+AI 局部重绘和视频替换的后端由 `CAPSULE_IMAGE_PROVIDER` / `CAPSULE_VIDEO_PROVIDER` 选择：
+
+| 变量 | 值 | 说明 |
+| --- | --- | --- |
+| `CAPSULE_IMAGE_PROVIDER` | `newapi` | `image_region` 走 new-api 的 MiniMax `image-01`（`/v1/images/generations`），需要 `MINIMAX_API_KEY`、`MINIMAX_IMAGE_BASE_URL`、`MINIMAX_IMAGE_USE_GATEWAY=1` |
+| `CAPSULE_IMAGE_PROVIDER` | `ark` | 默认兼容路径，走火山方舟 Seedream，需要 `ARK_API_KEY` |
+| `CAPSULE_VIDEO_PROVIDER` | `gateway` | `video` 替换走 new-api 的 MiniMax Hailuo 2.3（`/v1/videos`），需要 `NEW_API_BASE`、`NEW_API_TOKEN` |
+| `CAPSULE_VIDEO_PROVIDER` | `ark` | 默认兼容路径，走火山方舟 Seedance，需要 `ARK_API_KEY` |
+
+`CAPSULE_IMAGE_REFERENCE_TYPE`（`object` / `character`）控制 MiniMax 主体参考类型；换产品图用 `object`，换头像可用 `character`。网关没有 Seedance/H3 渠道时不要选对应引擎，应用不会静默降级。
 
 ## 2. 前置条件
 

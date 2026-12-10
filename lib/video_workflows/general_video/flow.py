@@ -311,6 +311,21 @@ class AgnoGeneralVideoFlow(BaseVideoFlow):
         planning_results = dict(planning_results)
         planning_results['reference_result'] = reference_design
 
+        # A locked storyboard may ship the reference images it was built around —
+        # a commerce capsule, for instance, binds the product photo here and the
+        # reference tool resolves `user_provided_image_index` against this list.
+        # The caller's own images win; the document only fills a gap.
+        document_references = [
+            str(item).strip()
+            for item in (source.get('user_reference_images') or [])
+            if isinstance(item, str) and item.strip()
+        ]
+        caller_references = [
+            str(item).strip()
+            for item in (self.state.get('user_reference_images') or [])
+            if isinstance(item, str) and item.strip()
+        ]
+
         if self.state.get('capsule_name') == 'cat_life':
             self._validate_cat_life_locked_storyboard(source, storyboard, target_duration)
 
@@ -350,6 +365,7 @@ class AgnoGeneralVideoFlow(BaseVideoFlow):
             'video_type': 'general_video',
             'locked_storyboard_input': True,
             'source_storyboard_path': str(path),
+            'user_reference_images': caller_references or document_references,
         }
 
     def _validate_locked_capsule_route(self) -> None:

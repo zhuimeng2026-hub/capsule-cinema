@@ -414,6 +414,27 @@
       "openclaw": true,
       "secret": false,
       "description": "Gateway V2 H3 query path template with {task_id}; defaults to /v2/query/video_generation/{task_id} (pending gateway confirmation)."
+    },
+    {
+      "key": "CAPSULE_IMAGE_PROVIDER",
+      "category": "capsule_editing",
+      "openclaw": true,
+      "secret": false,
+      "description": "Editable image preview backend: newapi (MiniMax image-01 through /v1/images/generations) or ark (Seedream)."
+    },
+    {
+      "key": "CAPSULE_VIDEO_PROVIDER",
+      "category": "capsule_editing",
+      "openclaw": true,
+      "secret": false,
+      "description": "Editable video preview backend: gateway (MiniMax Hailuo 2.3 through /v1/videos) or ark (Seedance)."
+    },
+    {
+      "key": "CAPSULE_IMAGE_REFERENCE_TYPE",
+      "category": "capsule_editing",
+      "openclaw": true,
+      "secret": false,
+      "description": "MiniMax image-01 subject reference type for editable replacements: character or object. Defaults to object."
     }
   ]
 }

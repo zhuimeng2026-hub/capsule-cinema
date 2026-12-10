@@ -212,15 +212,23 @@ def load_project(workspace_dir: str) -> Project:
         asset_versions.append((item["path"], info.st_size, info.st_mtime_ns))
 
     image_reason = ""
-    if not os.getenv("ARK_API_KEY", "").strip():
-        image_reason = "Seedream image editing requires ARK_API_KEY."
-    elif not any("image" in shot.paths for shot in shots.values()):
-        image_reason = "This workspace has no shot images."
+    try:
+        media.require_image_provider()
+    except media.ProviderUnavailable as exc:
+        image_reason = str(exc)
+    else:
+        if not any("image" in shot.paths for shot in shots.values()):
+            image_reason = "This workspace has no shot images."
+    local_reason = "" if any("image" in shot.paths for shot in shots.values()) else "This workspace has no shot images."
     snapshot = {
         "revision": _digest([source_hash, shot_rows, asset_versions]),
         "duration_ms": max((shot.end_ms for shot in shots.values()), default=0),
         "shots": shot_rows, "dialogue": dialogue, "captions": captions, "assets": assets,
-        "capabilities": {"image_region": {"enabled": not image_reason, "reason": image_reason}},
+        "capabilities": {
+            "image_region": {"enabled": not image_reason, "reason": image_reason},
+            "local_composite": {"enabled": not local_reason, "reason": local_reason},
+            "local_kenburns": {"enabled": True, "reason": ""},
+        },
         "voices": media.voices(),
     }
     return Project(workspace, shots, snapshot, aspect_ratio, final)
@@ -354,14 +362,68 @@ def _ffmpeg_available() -> None:
         raise EditError("ffmpeg_unavailable", "This edit requires FFmpeg and ffprobe on PATH.")
 
 
-def _validate_edit(project: Project, edit: dict) -> tuple[dict, Path | None, Path | None]:
+def _validate_edit(project: Project, edit: dict) -> tuple[dict, Path | None, Path | None, dict]:
     kind = edit.get("kind")
+    if kind == "local_composite":
+        raw_shot = edit.get("shot_id")
+        if not isinstance(raw_shot, str) or not raw_shot.strip():
+            raise ValueError("shot_id must be a non-empty string or '*'")
+        shot_id = raw_shot.strip()
+        all_shots = shot_id == "*"
+        if not all_shots and shot_id not in project.shots:
+            raise ValueError(f"Unknown shot ID: {shot_id}")
+        normalized = {"kind": kind, "shot_id": shot_id}
+        if edit.get("placement") is not None:
+            placement = edit["placement"]
+            if not isinstance(placement, dict) or any(
+                type(placement.get(key)) not in {float, int} for key in ("x", "y", "height")
+            ):
+                raise ValueError("placement needs numeric x, y, and height")
+            normalized["placement"] = {key: placement[key] for key in ("x", "y", "height")}
+        if edit.get("erase_rect") is not None:
+            normalized["erase_rect"] = _rect(edit["erase_rect"])
+
+        def overlay_path(value) -> Path:
+            raw = Path(_text(value, "overlay"))
+            windows_path = PureWindowsPath(str(raw))
+            if raw.anchor or windows_path.anchor or ".." in windows_path.parts or ":" in str(raw):
+                raise ValueError("overlay paths must be relative to the workspace")
+            path = _local_file(project.workspace, raw, required=True)
+            if path.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp"}:
+                raise ValueError("overlay must name a PNG, JPEG, or WebP image")
+            return path
+
+        extras: dict = {"overlays": []}
+        if all_shots:
+            pool = edit.get("overlay_pool")
+            if not isinstance(pool, list) or not pool:
+                raise ValueError("overlay_pool must be a non-empty list when shot_id is '*'")
+            overlays = [overlay_path(value) for value in pool]
+            for index, shot in enumerate(project.shots.values()):
+                if "image" not in shot.paths:
+                    continue
+                extras["overlays"].append((shot.id, shot.paths["image"], overlays[index % len(overlays)]))
+            if not extras["overlays"]:
+                raise ValueError("This workspace has no shot images to compose onto")
+        else:
+            source = project.shots[shot_id].paths.get("image")
+            if not source:
+                raise ValueError(f"Shot {shot_id} has no source image")
+            extras["overlays"].append((shot_id, source, overlay_path(edit.get("overlay"))))
+        return normalized, None, None, extras
+
     if kind in ("image_region", "video"):
         shot_id = _text(edit.get("shot_id"), "shot_id")
-        if shot_id not in project.shots:
+        local_kenburns_all = kind == "video" and shot_id == "*" and edit.get("mode") == "local_kenburns"
+        if shot_id != "*" and shot_id not in project.shots:
             raise ValueError(f"Unknown shot ID: {shot_id}")
-        shot_image = project.shots[shot_id].paths.get("image")
-        normalized = {"kind": kind, "shot_id": shot_id, "prompt": _text(edit.get("prompt"), "prompt")}
+        shot_image = None if shot_id == "*" else project.shots[shot_id].paths.get("image")
+        # A local push-in ignores the prompt entirely, whether it targets one
+        # shot or all shots. Keep both paths consistent with the zero-provider
+        # contract documented for local_kenburns.
+        local_prompt_free = kind == "video" and edit.get("mode") == "local_kenburns"
+        prompt = "" if local_prompt_free else _text(edit.get("prompt"), "prompt")
+        normalized = {"kind": kind, "shot_id": shot_id, "prompt": prompt}
         if kind == "image_region":
             normalized["rect"] = _rect(edit.get("rect"))
             reference = None
@@ -374,16 +436,34 @@ def _validate_edit(project: Project, edit: dict) -> tuple[dict, Path | None, Pat
                 if reference.suffix.lower() not in {".jpg", ".jpeg", ".png", ".webp"}:
                     raise ValueError("reference_path must name a PNG, JPEG, or WebP image")
                 normalized["reference_path"] = raw_path.as_posix()
-            if not os.getenv("ARK_API_KEY", "").strip():
-                raise media.ProviderUnavailable("Seedream image editing requires ARK_API_KEY.")
+            media.require_image_provider()
             if not shot_image:
                 raise ValueError(f"Shot {shot_id} has no source image")
-            return normalized, shot_image, reference
+            return normalized, shot_image, reference, {}
 
         mode = edit.get("mode")
-        if mode not in ("image", "text"):
-            raise ValueError("video mode must be image or text")
+        if mode not in ("image", "text", "local_kenburns"):
+            raise ValueError("video mode must be image, text, or local_kenburns")
         normalized["mode"] = mode
+        if mode == "local_kenburns":
+            # Local push-in: no paid provider; source is either a prior image
+            # preview or the shot's own keyframe. Supports shot_id='*' for all.
+            all_shots = shot_id == "*"
+            if all_shots:
+                normalized["shot_id"] = "*"
+                return normalized, None, None, {"kenburns_all": True}
+            if edit.get("image_preview_id") is not None:
+                preview_id = _text(edit["image_preview_id"], "image_preview_id")
+                prior = _ready_preview(project, preview_id)
+                if prior["edit"]["kind"] not in {"image_region", "local_composite"}:
+                    raise ValueError("image_preview_id must identify an image preview")
+                shot_image = _local_file(project.workspace, prior["assets"][0]["path"], required=True)
+                normalized["image_preview_id"] = preview_id
+            if not shot_image:
+                raise ValueError(f"Shot {shot_id} has no image for a local push-in")
+            _ffmpeg_available()
+            return normalized, shot_image, None, {}
+
         if edit.get("image_preview_id") is not None:
             if mode != "image":
                 raise ValueError("image_preview_id requires video mode=image")
@@ -393,12 +473,11 @@ def _validate_edit(project: Project, edit: dict) -> tuple[dict, Path | None, Pat
                 raise ValueError("image_preview_id must identify an image preview for the same shot")
             shot_image = _local_file(project.workspace, prior["assets"][0]["path"], required=True)
             normalized["image_preview_id"] = preview_id
-        if not os.getenv("ARK_API_KEY", "").strip():
-            raise media.ProviderUnavailable("Seedance video editing requires ARK_API_KEY.")
+        media.require_video_provider()
         if mode == "image" and not shot_image:
             raise ValueError(f"Shot {shot_id} has no image for image-to-video")
         _ffmpeg_available()
-        return normalized, shot_image if mode == "image" else None, None
+        return normalized, shot_image if mode == "image" else None, None, {}
 
     if kind not in ("voice", "voice_captions"):
         raise ValueError("edit.kind must be image_region, video, voice, or voice_captions")
@@ -431,24 +510,53 @@ def _validate_edit(project: Project, edit: dict) -> tuple[dict, Path | None, Pat
     ):
         raise media.ProviderUnavailable(f"Voice {voice_id} is unavailable for language {language}.")
     _ffmpeg_available()
-    return normalized, None, None
+    return normalized, None, None, {}
 
 
-def _preview_assets(project: Project, directory: Path, job_id: str, edit: dict, source: Path | None, reference: Path | None) -> tuple[dict, dict]:
+def _preview_assets(project: Project, directory: Path, job_id: str, edit: dict, source: Path | None, reference: Path | None, extras: dict | None = None) -> tuple[list[dict], dict]:
     kind = edit["kind"]
     if kind == "image_region":
         output = directory / "image.png"
         media.run_provider(
             project.workspace, "repaint", source=source, reference=reference, edit=edit, output=output, request_id=job_id,
         )
-        return _asset(project.workspace, output, "image", job_id), {}
+        return [_asset(project.workspace, output, "image", job_id)], {}
+    if kind == "local_composite":
+        assets = []
+        overlays = (extras or {}).get("overlays", [])
+        for index, (shot_id, frame, overlay) in enumerate(overlays):
+            output = directory / f"composite-{index:03d}.png"
+            media.local_composite(frame, overlay, edit, output)
+            asset = _asset(project.workspace, output, "image", f"{job_id}-{index}")
+            asset["shot_id"] = shot_id
+            assets.append(asset)
+        return assets, {}
     if kind == "video":
+        mode = edit.get("mode")
+        if mode == "local_kenburns":
+            assets = []
+            if (extras or {}).get("kenburns_all"):
+                for shot in project.shots.values():
+                    frame = shot.paths.get("image")
+                    if not frame:
+                        continue
+                    output = directory / f"kenburns-{shot.id}.mp4"
+                    media.local_kenburns(frame, output, shot.duration)
+                    asset = _asset(project.workspace, output, "video", f"{job_id}-{shot.id}")
+                    asset["shot_id"] = shot.id
+                    assets.append(asset)
+                if not assets:
+                    raise ValueError("This workspace has no shot images for a local push-in")
+                return assets, {}
+            output = directory / "video.mp4"
+            media.local_kenburns(source, output, project.shots[edit["shot_id"]].duration)
+            return [_asset(project.workspace, output, "video", job_id)], {}
         output = directory / "video.mp4"
         media.run_provider(
             project.workspace, "replace_video", image=source, edit=edit, output=output,
             duration=project.shots[edit["shot_id"]].duration, ratio=project.aspect_ratio,
         )
-        return _asset(project.workspace, output, "video", job_id), {}
+        return [_asset(project.workspace, output, "video", job_id)], {}
 
     audio_paths = {}
     inputs = []
@@ -475,15 +583,15 @@ def _preview_assets(project: Project, directory: Path, job_id: str, edit: dict, 
         directory, *inputs, "-filter_complex", ";".join(filters), "-map", "[voice]",
         "-t", str(project.snapshot["duration_ms"] / 1000), str(output),
     )
-    return _asset(project.workspace, output, "audio", job_id), audio_paths
+    return [_asset(project.workspace, output, "audio", job_id)], audio_paths
 
 
-def _run_preview(project: Project, directory: Path, lock: FileLock, record: dict, source: Path | None, reference: Path | None) -> None:
+def _run_preview(project: Project, directory: Path, lock: FileLock, record: dict, source: Path | None, reference: Path | None, extras: dict | None = None) -> None:
     try:
         _write_record(_record_path(project.workspace, directory, "running.json"), {"state": "running"})
         media_dir = Path(mkdtemp(prefix="media-", dir=directory))
-        asset, audio = _preview_assets(project, media_dir, directory.name, record["edit"], source, reference)
-        record.update(state="ready", preview_id=directory.name, assets=[asset], audio=audio)
+        assets, audio = _preview_assets(project, media_dir, directory.name, record["edit"], source, reference, extras)
+        record.update(state="ready", preview_id=directory.name, assets=assets, audio=audio)
     except Exception as exc:
         code = "provider_unavailable" if isinstance(exc, media.ProviderUnavailable) else "edit_failed"
         record.update(state="failed", code=code, message=str(exc) or type(exc).__name__)
@@ -507,7 +615,7 @@ def start_preview(workspace_dir: str, revision: str, request_id: str, edit: dict
             raise EditError("request_id_conflict", "request_id was already used for a different edit.")
         return _repeat_preview(project.workspace, job_id, existing)
 
-    normalized, source, reference = _validate_edit(project, edit)
+    normalized, source, reference, extras = _validate_edit(project, edit)
     directory.mkdir(parents=True, exist_ok=True)
     lock = _lock(project.workspace, directory)
     try:
@@ -527,7 +635,7 @@ def start_preview(workspace_dir: str, revision: str, request_id: str, edit: dict
         record = {"state": "queued", "revision": revision, "fingerprint": fingerprint, "edit": normalized}
         _write_record(path, record)
         threading.Thread(
-            target=_run_preview, args=(project, directory, lock, record, source, reference),
+            target=_run_preview, args=(project, directory, lock, record, source, reference, extras),
             name=f"capsule-edit-{job_id[:8]}", daemon=True,
         ).start()
         handed_off = True
@@ -555,12 +663,13 @@ def _selected_edits(project: Project, preview_ids: list[str]) -> tuple[dict, dic
         record = _ready_preview(project, preview_id)
         edit = record["edit"]
         kind = edit["kind"]
-        if kind in {"image_region", "video"}:
-            shot_id = edit["shot_id"]
-            collection = images if kind == "image_region" else videos
-            if shot_id in collection:
-                raise ValueError(f"Select only one {kind} preview for shot {shot_id}.")
-            collection[shot_id] = _local_file(project.workspace, record["assets"][0]["path"], required=True)
+        if kind in {"image_region", "video", "local_composite"}:
+            collection = videos if kind == "video" else images
+            for asset in record["assets"]:
+                shot_id = asset.get("shot_id") or edit["shot_id"]
+                if shot_id in collection:
+                    raise ValueError(f"Select only one {kind} preview for shot {shot_id}.")
+                collection[shot_id] = _local_file(project.workspace, asset["path"], required=True)
         else:
             for shot_id, path in record["audio"].items():
                 if shot_id in voices:

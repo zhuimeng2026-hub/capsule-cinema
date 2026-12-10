@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Plan and check a reference remake from VIDEO.md packages (https://github.com/videomd/videomd).
 
-  start VIDEO|PKG [-o DIR] [--engine E]  the one entry for "make one like this": finds or builds the breakdown, then
+  start VIDEO|PKG [-o DIR] [--engine E] [--product F]  the one entry for "make one like this": finds or builds the breakdown, then
                                          writes the brief (routes, material to supply, seconds and calls, shots to
-                                         confirm). Local only: it never calls a paid model
+                                         confirm). Local only: it never calls a paid model.
+                                         --product F points at a JSON file with the product a commerce remake is
+                                         built around: {name, selling_points, images}. The product joins the
+                                         brief as the material those shots need.
   recipes PKG [--choose NAME] [--have a,b]  installed recipes beside the video's facts; check what a chosen one still needs
   prepare PKG [--engine E] [--generate ai|all]  turn the plan into jobs and a handoff (runs rea-video; no paid call)
   run JOBS [--dry-run] [--only 2,G3]     generate the planned shots. PAID without --dry-run
@@ -143,6 +146,31 @@ def _engine(name: str | None) -> dict | None:
     return {"key": spec.key, "max_seconds": spec.duration_range[1], "cost_tier": record.get("cost_tier")}
 
 
+def _product(path: str | None) -> dict | None:
+    """The product a commerce remake is built around, as data.
+
+    The file is written by the caller that owns the product library; this only
+    reads it. Paths that cannot be read are dropped: a missing photo should
+    not fail the brief, it should show up as material still to supply.
+    """
+    if not path:
+        return None
+    file = Path(path).expanduser()
+    try:
+        data = json.loads(file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise SystemExit(f"cannot read the product file {file}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise SystemExit(f"the product file {file} must hold an object")
+    name = str(data.get("name") or "").strip()
+    images = [str(item).strip() for item in (data.get("images") or []) if str(item or "").strip()]
+    images = [item for item in images if Path(item).expanduser().is_file()]
+    points = [str(item).strip() for item in (data.get("selling_points") or []) if str(item or "").strip()]
+    if not name and not images:
+        return None
+    return {"name": name, "selling_points": points, "images": images}
+
+
 def cmd_start(args) -> int:
     default = Path(__file__).resolve().parent.parent / "output" / f"remake_{Path(args.input).expanduser().stem}"
     out_dir = Path(args.out).expanduser() if args.out else default
@@ -153,10 +181,15 @@ def cmd_start(args) -> int:
     sheet = _sheet(pkg_path)
     if not sheet["shots"]:
         raise SystemExit(f"the breakdown has no shots: {pkg_path}")
+    product = _product(getattr(args, "product", None))
+    if product:
+        rr.apply_product_to_sheet(sheet, product)
     inputs = out_dir / "inputs"
     inputs.mkdir(exist_ok=True)
     (inputs / "reference_sheet.json").write_text(json.dumps(sheet, ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8")
     brief = rr.remake_brief(sheet, engine=_engine(args.engine))
+    if product:
+        brief["product"] = product
     (out_dir / "remake_brief.json").write_text(json.dumps(brief, ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8")
     md = rr.brief_markdown(brief)
     (out_dir / "remake_brief.md").write_text(md, encoding="utf-8")
@@ -282,6 +315,7 @@ def main() -> int:
     s.add_argument("--package", help="use this VIDEO.md package")
     s.add_argument("--root", action="append", help="where to look for an existing breakdown (repeatable)")
     s.add_argument("--engine", help="video engine, to count calls against its per-call limit")
+    s.add_argument("--product", help="JSON file with the product a commerce remake is built around: {name, selling_points, images}")
     s.set_defaults(func=cmd_start)
     s = sub.add_parser("recipes", help="list installed recipes beside the video's facts, or check a chosen one (no paid call)")
     s.add_argument("pkg")

@@ -270,7 +270,9 @@ def build_server() -> Any:
         description=(
             "Generate a candidate shot image, video, voice, or voice-with-captions edit for a project "
             "revision. Use after reading the project and poll get_edit_job if a job ID is returned. "
-            "Image, video, and some voice providers may charge per preview."
+            "AI image/video and some voice providers may charge per preview; local_composite (paste a "
+            "transparent PNG) and video mode=local_kenburns (local push-in) are free and never call a "
+            "paid provider. Both accept shot_id='*' with overlay_pool for a batch, quota-free swap."
         ),
     )
     async def preview_edit(

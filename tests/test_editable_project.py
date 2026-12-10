@@ -22,7 +22,19 @@ class EditableProjectTest(unittest.IsolatedAsyncioTestCase):
         root.mkdir(exist_ok=True)
         temp = self.enterContext(tempfile.TemporaryDirectory(prefix="test-editable-", dir=root))
         self.enterContext(patch.object(tools, "load_env"))
-        self.enterContext(patch.dict(os.environ, {"ARK_API_KEY": ""}))
+        # Some custom-tool modules call dotenv.load_dotenv() at import time, which
+        # can pull a developer's gateway switches into os.environ. Keep the
+        # default (official ARK) path under test regardless of local .env.
+        self.enterContext(patch.dict(os.environ, {
+            "ARK_API_KEY": "",
+            "CAPSULE_IMAGE_PROVIDER": "",
+            "CAPSULE_VIDEO_PROVIDER": "",
+            "MINIMAX_API_KEY": "",
+            "MINIMAX_IMAGE_BASE_URL": "",
+            "MINIMAX_IMAGE_USE_GATEWAY": "",
+            "NEW_API_BASE": "",
+            "NEW_API_TOKEN": "",
+        }))
         self.enterContext(patch.object(
             media, "run_provider",
             side_effect=lambda workspace, operation, **kwargs: getattr(media, operation)(**kwargs),
@@ -143,6 +155,71 @@ class EditableProjectTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(failed["data"]["state"], "failed")
                 self.assertEqual(failed["error"]["code"], "provider_unavailable")
                 self.assertEqual(video_provider.call_args.kwargs["image"], self.workspace / asset["path"])
+
+    async def test_local_composite_single_and_batch_no_provider(self):
+        # A transparent overlay PNG inside the workspace.
+        overlay = self.workspace / "angel.png"
+        rgba = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+        for x in range(8, 24):
+            for y in range(8, 24):
+                rgba.putpixel((x, y), (255, 200, 0, 255))
+        rgba.save(overlay)
+        project = await self.snapshot()
+        self.assertTrue(project["capabilities"]["local_composite"]["enabled"])
+
+        single = {
+            "kind": "local_composite", "shot_id": "scene_01", "overlay": "angel.png",
+            "placement": {"x": 0.5, "y": 0.9, "height": 0.4},
+        }
+        poll = await self.wait_for_job(
+            await tools.preview_edit(self.directory, project["revision"], "local-single", single)
+        )
+        self.assertEqual(poll["data"]["state"], "ready")
+        with Image.open(self.workspace / poll["data"]["assets"][0]["path"]) as out:
+            self.assertGreater(out.getpixel((48, 50))[0], 200)  # overlay landed
+
+        batch = {
+            "kind": "local_composite", "shot_id": "*",
+            "overlay_pool": ["angel.png"],
+            "placement": {"x": 0.5, "y": 0.9, "height": 0.4},
+        }
+        poll = await self.wait_for_job(
+            await tools.preview_edit(self.directory, project["revision"], "local-batch", batch)
+        )
+        self.assertEqual(poll["data"]["state"], "ready")
+        self.assertEqual(len(poll["data"]["assets"]), 2)
+        self.assertEqual(
+            sorted(a["shot_id"] for a in poll["data"]["assets"]), ["scene_01", "scene_02"]
+        )
+
+        # Provider must never be called for local edits.
+        from src import editable_media as check_media
+        with patch.object(check_media, "run_provider", side_effect=AssertionError("paid provider called")):
+            rendered = await tools.render_edit_version(
+                self.directory, project["revision"], "local-render", [poll["data"]["preview_id"]]
+            )
+        self.assertTrue(rendered["ok"], rendered)
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg is required")
+    async def test_local_kenburns_single_shot_empty_prompt_no_provider(self):
+        project = await self.snapshot()
+        self.assertTrue(project["capabilities"]["local_kenburns"]["enabled"])
+        edit = {
+            "kind": "video", "shot_id": "scene_01",
+            "mode": "local_kenburns", "prompt": "",
+        }
+        with patch.object(media, "run_provider", side_effect=AssertionError("paid provider called")):
+            poll = await self.wait_for_job(
+                await tools.preview_edit(self.directory, project["revision"], "local-push-in", edit)
+            )
+            self.assertEqual(poll["data"]["state"], "ready")
+            self.assertEqual(poll["data"]["assets"][0]["kind"], "video")
+            rendered = await tools.render_edit_version(
+                self.directory, project["revision"], "local-push-in-render",
+                [poll["data"]["preview_id"]],
+            )
+        self.assertTrue(rendered["ok"], rendered)
+        self.assertTrue(media.video_info(self.workspace / rendered["data"]["assets"][0]["path"]))
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg is required")
     async def test_voice_captions_preview_and_final_video(self):
