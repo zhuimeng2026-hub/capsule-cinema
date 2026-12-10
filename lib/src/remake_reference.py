@@ -35,6 +35,10 @@ SHEET_SCHEMA = "capsule_cinema.remake_reference.v1"
 COMPARE_SCHEMA = "capsule_cinema.remake_compare.v1"
 BRIEF_SCHEMA = "capsule_cinema.remake_brief.v1"
 LOW_CONFIDENCE = 0.6
+# The material text of a shot says which reference it was built around. A shot
+# mentioning one of these shows a product or a brand mark, so a commerce remake
+# has to put the user's own product there.
+PRODUCT_SHOT_MARKERS = ("商品参考图", "商品实拍图", "Logo/品牌参考", "商品")
 HARD_TRANSITIONS = {"cut", "jump_cut", "match_cut", "l_cut", "j_cut"}  # one-frame joins; the rest span time
 CAMERA_FAMILY = {"static": "locked", "static_with_subject_motion": "locked", "handheld_like": "moving", "smooth_move": "moving"}
 SUPPLY_METHODS = {"live_action", "screen_capture", "film_footage"}
@@ -288,6 +292,48 @@ def _calls(seconds: float, max_seconds: int | None) -> int:
     return max(1, math.ceil(seconds / max_seconds)) if max_seconds else 1
 
 
+def apply_product_to_sheet(sheet: dict[str, Any], product: dict[str, Any]) -> dict[str, Any]:
+    """Bind a product to the shots that show one, so the remake can replace it.
+
+    The sheet says what each shot needs from the user. A product photo is one
+    such need: the shots whose material text mentions a product photo or a
+    brand mark are the ones the user has to supply their own product for.
+
+    The sheet is updated in place and returned.
+    """
+    name = str(product.get("name") or "").strip()
+    images = [str(item) for item in (product.get("images") or [])]
+    points = [str(item) for item in (product.get("selling_points") or [])]
+    if not name and not images:
+        return sheet
+    shots = sheet.get("shots")
+    if not isinstance(shots, list):
+        return sheet
+    matched: list[int] = []
+    for shot in shots:
+        text = str(shot.get("material_text") or "")
+        if not any(marker in text for marker in PRODUCT_SHOT_MARKERS):
+            continue
+        matched.append(int(shot.get("shot") or 0))
+        needs = shot.setdefault("needs_user_material", [])
+        entry = {
+            "kind": "product_photo",
+            "kind_zh": "商品参考图",
+            "name": name,
+            "images": images,
+            "selling_points": points,
+        }
+        if entry not in needs:
+            needs.append(entry)
+    sheet["product"] = {
+        "name": name,
+        "selling_points": points,
+        "images": images,
+        "shots": matched,
+    }
+    return sheet
+
+
 def remake_brief(sheet: dict[str, Any], *, engine: dict[str, Any] | None = None) -> dict[str, Any]:
     """Everything to confirm before paid generation. Calls nothing. Reports seconds and calls, never a price: the
     catalog has no unit prices, and a made-up figure is worse than none. `engine` is {"key", "max_seconds", "cost_tier"}."""
@@ -329,6 +375,7 @@ def remake_brief(sheet: dict[str, Any], *, engine: dict[str, Any] | None = None)
                                                 "calls": sum(r["calls_if_regenerated"] for r in rows)},
         },
         "confirm_shots": [r["shot"] for r in rows if r["confirm"]],
+        **({"product": sheet["product"]} if sheet.get("product") else {}),
         "rows": rows,
         "notice": sheet.get("notice"),
     }
@@ -365,6 +412,17 @@ def brief_markdown(brief: dict[str, Any]) -> str:
         head = "| shot | time | route | method | seen | confirm |"
     if brief.get("review_note"):
         lines += ["", f"> {brief['review_note']}"]
+    product = brief.get("product") or {}
+    if product.get("name") or product.get("images"):
+        points = product.get("selling_points") or []
+        if zh:
+            lines += ["", f"- 商品：{product.get('name') or '（未命名）'}"
+                      + (f" · 卖点 {'、'.join(points)}" if points else "")
+                      + f" · 要替换的镜头 {product.get('shots') or '（未识别出商品镜头）'}"]
+        else:
+            lines += ["", f"- Product: {product.get('name') or '(unnamed)'}"
+                      + (f" · selling points {' / '.join(points)}" if points else "")
+                      + f" · shots to replace {product.get('shots') or '(no product shot identified)'}"]
     lines += ["", head, "|---|---|---|---|---|---|"]
     for r in brief["rows"]:
         made = f"{r['made']} {r['p']:.0%}" if isinstance(r.get("p"), (int, float)) else str(r.get("made") or "-")

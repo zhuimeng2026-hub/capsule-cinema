@@ -397,7 +397,7 @@ def _apply_format_contract_profile(
                 "static_hold_limit_seconds": 3,
             },
         )
-    elif profile == "product_showcase":
+    elif profile == "ecommerce_product_showcase":
         _merge_contract_section(contract, "required_outputs", {"product_evidence_board": "required"})
         _merge_modality_contract(
             contract,

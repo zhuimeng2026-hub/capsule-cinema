@@ -156,6 +156,79 @@ def _normalize_segments(segments: Any) -> list[dict[str, str]]:
     return normalized
 
 
+_INPUT_FIELD_TYPES = {"string", "array", "integer", "number", "boolean"}
+
+
+def _normalize_input_fields(
+    fields: Any, defaults: Any
+) -> tuple[dict[str, dict[str, Any]], dict[str, Any], list[str]]:
+    """Validate analyzer-declared intake fields before they enter a capsule contract.
+
+    A field name must be a safe slug and its type must be one the runtime
+    understands; anything else is dropped with a warning instead of being
+    written into ``contracts/input_schema.yaml``. Defaults are kept only when
+    they match the declared type.
+    """
+    normalized: dict[str, dict[str, Any]] = {}
+    warnings: list[str] = []
+    for name, spec in (fields or {}).items() if isinstance(fields, dict) else []:
+        field_name = str(name or "").strip()
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", field_name):
+            warnings.append(f"input field {name!r} was dropped: not a safe lowercase slug")
+            continue
+        if not isinstance(spec, dict):
+            warnings.append(f"input field {field_name!r} was dropped: definition is not an object")
+            continue
+        field_type = str(spec.get("type") or "string").strip()
+        if field_type not in _INPUT_FIELD_TYPES:
+            warnings.append(f"input field {field_name!r} was dropped: unsupported type {field_type!r}")
+            continue
+        definition: dict[str, Any] = {
+            "type": field_type,
+            "required": bool(spec.get("required", False)),
+            "description": _as_text(spec.get("description")),
+        }
+        if field_type == "array":
+            items = spec.get("items")
+            definition["items"] = items if isinstance(items, dict) else {"type": "string"}
+        normalized[field_name] = definition
+
+    normalized_defaults: dict[str, Any] = {}
+    if isinstance(defaults, dict):
+        for key, value in defaults.items():
+            field_name = str(key or "").strip()
+            definition = normalized.get(field_name)
+            if definition is None:
+                continue
+            expected = definition["type"]
+            if expected == "array":
+                if isinstance(value, list) and all(isinstance(v, str) for v in value):
+                    normalized_defaults[field_name] = [str(v) for v in value]
+                else:
+                    warnings.append(f"input default {field_name!r} was dropped: expected an array of strings")
+            elif expected == "string":
+                if isinstance(value, str):
+                    normalized_defaults[field_name] = value
+                else:
+                    warnings.append(f"input default {field_name!r} was dropped: expected a string")
+            elif expected == "integer":
+                if isinstance(value, int) and not isinstance(value, bool):
+                    normalized_defaults[field_name] = value
+                else:
+                    warnings.append(f"input default {field_name!r} was dropped: expected an integer")
+            elif expected == "number":
+                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                    normalized_defaults[field_name] = value
+                else:
+                    warnings.append(f"input default {field_name!r} was dropped: expected a number")
+            elif expected == "boolean":
+                if isinstance(value, bool):
+                    normalized_defaults[field_name] = value
+                else:
+                    warnings.append(f"input default {field_name!r} was dropped: expected a boolean")
+    return normalized, normalized_defaults, warnings
+
+
 def _quality_rules(values: Any) -> list[dict[str, str]]:
     rules: list[dict[str, str]] = []
     for index, item in enumerate(_as_list(values), start=1):
@@ -313,6 +386,10 @@ def normalize_video_analysis(
     content_scope, content_scope_declared = _normalize_content_scope(raw.get("content_scope"))
     execution_strategy, strategy_warnings = normalize_execution_strategy(raw.get("execution_strategy"))
     warnings.extend(strategy_warnings)
+    input_fields, input_defaults, input_warnings = _normalize_input_fields(
+        raw.get("input_fields"), raw.get("input_defaults")
+    )
+    warnings.extend(input_warnings)
     if not content_scope_declared:
         warnings.append(
             "Analyzer omitted content_scope; draft preview uses a generic fallback and cannot be materialized until scope is declared."
@@ -391,9 +468,11 @@ def normalize_video_analysis(
                     "type": "string",
                     "required": True,
                     "description": "Primary topic for videos made with this inferred capsule.",
-                }
+                },
+                **input_fields,
             }
         },
+        "input_defaults": input_defaults,
         "runtime": runtime_contract,
         "recipes": recipes,
         "quality_rules": quality_rules,
@@ -429,6 +508,20 @@ def write_artifact_manifest(workspace_dir: Path, artifacts: list[dict[str, Any]]
 def _dump_yaml(path: Path, payload: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(yaml.safe_dump(payload, allow_unicode=True, sort_keys=False, width=1000), encoding="utf-8")
+
+
+def _input_schema_document(draft: dict[str, Any]) -> dict[str, Any]:
+    """The intake contract plus the values the analyzer already resolved.
+
+    ``defaults`` carries what the source video actually showed (for example the
+    product reference frames a commerce capsule anchors on), so a draft can be
+    reviewed and run without asking for the same paths twice.
+    """
+    document = dict(draft.get("input_schema") or {})
+    defaults = draft.get("input_defaults")
+    if isinstance(defaults, dict) and defaults:
+        document["defaults"] = defaults
+    return document
 
 
 def _frontmatter(meta: dict[str, Any], body: str) -> str:
@@ -478,7 +571,7 @@ def _rewrite_package_surfaces(cap_dir: Path, draft: dict[str, Any]) -> None:
     _dump_yaml(capsule_path, capsule)
     (cap_dir / "index.md").write_text(render_index_markdown(capsule), encoding="utf-8")
     (cap_dir / "CARD.md").write_text(render_card_markdown(capsule), encoding="utf-8")
-    _dump_yaml(cap_dir / "contracts" / "input_schema.yaml", draft["input_schema"])
+    _dump_yaml(cap_dir / "contracts" / "input_schema.yaml", _input_schema_document(draft))
     _dump_yaml(cap_dir / "contracts" / "content_scope.yaml", draft["content_scope"])
     runtime_contract = draft.get("runtime") if isinstance(draft.get("runtime"), dict) else {}
     copywriting_contract = runtime_contract.get("copywriting_structure_contract")
