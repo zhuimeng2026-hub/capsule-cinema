@@ -201,6 +201,27 @@ class EditableProjectTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(rendered["ok"], rendered)
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg is required")
+    async def test_local_kenburns_single_shot_empty_prompt_no_provider(self):
+        project = await self.snapshot()
+        self.assertTrue(project["capabilities"]["local_kenburns"]["enabled"])
+        edit = {
+            "kind": "video", "shot_id": "scene_01",
+            "mode": "local_kenburns", "prompt": "",
+        }
+        with patch.object(media, "run_provider", side_effect=AssertionError("paid provider called")):
+            poll = await self.wait_for_job(
+                await tools.preview_edit(self.directory, project["revision"], "local-push-in", edit)
+            )
+            self.assertEqual(poll["data"]["state"], "ready")
+            self.assertEqual(poll["data"]["assets"][0]["kind"], "video")
+            rendered = await tools.render_edit_version(
+                self.directory, project["revision"], "local-push-in-render",
+                [poll["data"]["preview_id"]],
+            )
+        self.assertTrue(rendered["ok"], rendered)
+        self.assertTrue(media.video_info(self.workspace / rendered["data"]["assets"][0]["path"]))
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg is required")
     async def test_voice_captions_preview_and_final_video(self):
         import subprocess
         import wave

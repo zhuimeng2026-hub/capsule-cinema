@@ -418,7 +418,11 @@ def _validate_edit(project: Project, edit: dict) -> tuple[dict, Path | None, Pat
         if shot_id != "*" and shot_id not in project.shots:
             raise ValueError(f"Unknown shot ID: {shot_id}")
         shot_image = None if shot_id == "*" else project.shots[shot_id].paths.get("image")
-        prompt = "" if local_kenburns_all else _text(edit.get("prompt"), "prompt")
+        # A local push-in ignores the prompt entirely, whether it targets one
+        # shot or all shots. Keep both paths consistent with the zero-provider
+        # contract documented for local_kenburns.
+        local_prompt_free = kind == "video" and edit.get("mode") == "local_kenburns"
+        prompt = "" if local_prompt_free else _text(edit.get("prompt"), "prompt")
         normalized = {"kind": kind, "shot_id": shot_id, "prompt": prompt}
         if kind == "image_region":
             normalized["rect"] = _rect(edit.get("rect"))
