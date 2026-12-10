@@ -72,6 +72,8 @@ class GenerateAllVideosSchema(BaseModel):
     output_dir: str = Field(..., description="Output directory")
     engine: str = Field(DEFAULT_ENGINE, description="Video engine key or alias from video_engines.yaml")
     aspect_ratio: str = Field("9:16", description="Aspect ratio")
+    resolution: Optional[str] = Field(None, description="Resolution hint, e.g. 480P / 768P / 2K")
+    model: Optional[str] = Field(None, description="Provider model override, e.g. MiniMax-H3-Max")
     is_transition_frame: bool = Field(False, description="Ignored in core runtime")
 
 
@@ -222,6 +224,8 @@ class GenerateAllVideosTool(BaseTool):
         is_transition_frame: bool = False,
         engine: str = DEFAULT_ENGINE,
         aspect_ratio: str = "9:16",
+        resolution: Optional[str] = None,
+        model: Optional[str] = None,
         max_workers: int = 2,
         **kwargs: Any,
     ) -> Dict[str, Any]:
@@ -231,6 +235,13 @@ class GenerateAllVideosTool(BaseTool):
         single_tool = GenerateVideoFromImageTool()
         outputs: Dict[int, str] = {}
         details: List[Dict[str, Any]] = []
+        # These two are explicit tool parameters now, so they must be handed
+        # back to the per-scene adapter or the batch silently drops them.
+        engine_kwargs = dict(kwargs)
+        if resolution is not None:
+            engine_kwargs["resolution"] = resolution
+        if model is not None:
+            engine_kwargs["model"] = model
 
         def generate(i: int, scene: Dict[str, Any]) -> tuple[int, Dict[str, Any]]:
             scene_index = scene.get("index", i)
@@ -243,7 +254,7 @@ class GenerateAllVideosTool(BaseTool):
                 output_dir=output_dir,
                 engine=engine,
                 aspect_ratio=aspect_ratio,
-                **kwargs,
+                **engine_kwargs,
             )
 
         with ThreadPoolExecutor(max_workers=max_workers) as executor:

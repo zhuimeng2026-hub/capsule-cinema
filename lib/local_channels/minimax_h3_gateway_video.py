@@ -366,10 +366,20 @@ class _H3GatewayTool(BaseTool):
     def _model(self) -> str:
         return (os.getenv(self.model_env) or "").strip() or self.default_model
 
-    def _default_resolution(self) -> str:
+    def _default_resolution(self, model: str = "") -> str:
         spec = get_engine_spec(self.engine_key)
-        resolutions = list(spec.cap("resolutions") or []) if spec is not None else []
-        return str(resolutions[-1]) if resolutions else "768P"
+        resolutions = [str(item) for item in (spec.cap("resolutions") or [])] if spec is not None else []
+        if not resolutions:
+            return "768P"
+        upper = {item.upper() for item in resolutions}
+        # The shared gateway engine lists 2K (H3's top tier) last. H3-Max has
+        # no 2K tier, so taking that entry would reject every call that omits
+        # an explicit resolution — including the batch storyboard path.
+        if str(model).strip() == "MiniMax-H3-Max" and "2K" in upper:
+            for preferred in ("480P", "768P"):
+                if preferred in upper:
+                    return preferred
+        return resolutions[-1]
 
     def _default_duration(self) -> int:
         spec = get_engine_spec(self.engine_key)
@@ -418,7 +428,7 @@ class _H3GatewayTool(BaseTool):
             return {"success": False, "engine": engine, "error": f"{generation_type} requires a first-frame image"}
 
         selected_model = str(model or self._model()).strip()
-        chosen_resolution = str(resolution or self._default_resolution()).strip().upper()
+        chosen_resolution = str(resolution or self._default_resolution(selected_model)).strip().upper()
         allowed_resolutions = {str(item).upper() for item in (spec.cap("resolutions") or [])}
         if allowed_resolutions and chosen_resolution not in allowed_resolutions:
             return {
