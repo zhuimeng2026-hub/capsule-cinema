@@ -292,12 +292,23 @@ def _calls(seconds: float, max_seconds: int | None) -> int:
     return max(1, math.ceil(seconds / max_seconds)) if max_seconds else 1
 
 
-def apply_product_to_sheet(sheet: dict[str, Any], product: dict[str, Any]) -> dict[str, Any]:
+def apply_product_to_sheet(
+    sheet: dict[str, Any],
+    product: dict[str, Any],
+    product_shots: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     """Bind a product to the shots that show one, so the remake can replace it.
 
     The sheet says what each shot needs from the user. A product photo is one
-    such need: the shots whose material text mentions a product photo or a
-    brand mark are the ones the user has to supply their own product for.
+    such need: the shots that show a product are the ones the user has to
+    supply their own product for.
+
+    Two signals say which shots those are, and they answer different
+    questions. The vision model looked at the picture; the material text was
+    written by the breakdown. Each catches what the other misses, so both
+    count: a shot the model named is in, and so is a shot whose material
+    text asks for a product photo. The model named ones carry what it saw,
+    so the user can tell the two apart.
 
     The sheet is updated in place and returned.
     """
@@ -309,12 +320,20 @@ def apply_product_to_sheet(sheet: dict[str, Any], product: dict[str, Any]) -> di
     shots = sheet.get("shots")
     if not isinstance(shots, list):
         return sheet
+    named = {
+        int(item["shot"]): item
+        for item in (product_shots or [])
+        if isinstance(item, dict) and item.get("shot") is not None
+    }
     matched: list[int] = []
     for shot in shots:
-        text = str(shot.get("material_text") or "")
-        if not any(marker in text for marker in PRODUCT_SHOT_MARKERS):
-            continue
-        matched.append(int(shot.get("shot") or 0))
+        number = int(shot.get("shot") or 0)
+        found = named.get(number)
+        if found is None:
+            text = str(shot.get("material_text") or "")
+            if not any(marker in text for marker in PRODUCT_SHOT_MARKERS):
+                continue
+        matched.append(number)
         needs = shot.setdefault("needs_user_material", [])
         entry = {
             "kind": "product_photo",
@@ -323,6 +342,11 @@ def apply_product_to_sheet(sheet: dict[str, Any], product: dict[str, Any]) -> di
             "images": images,
             "selling_points": points,
         }
+        if found is not None:
+            entry["detected"] = {
+                "confidence": found.get("confidence"),
+                "desc": found.get("product_desc", ""),
+            }
         if entry not in needs:
             needs.append(entry)
     sheet["product"] = {
@@ -331,6 +355,17 @@ def apply_product_to_sheet(sheet: dict[str, Any], product: dict[str, Any]) -> di
         "images": images,
         "shots": matched,
     }
+    # Only the shots the sheet really has: a shot the model named that is not
+    # in this breakdown would be a name the editor cannot act on.
+    seen = set(matched)
+    detected = [
+        {"shot": number, "confidence": item.get("confidence"),
+         "desc": item.get("product_desc", "")}
+        for number, item in sorted(named.items())
+        if number in seen
+    ]
+    if detected:
+        sheet["product"]["detected"] = detected
     return sheet
 
 

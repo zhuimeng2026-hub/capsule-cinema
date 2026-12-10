@@ -31,9 +31,19 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from src import remake_reference as rr  # noqa: E402
 from src import video_package as vp  # noqa: E402
+
+# The product shots are looked for through the gateway, so its credentials
+# have to be here before the detection runs.
+try:
+    from env_loader import load_video_agent_env  # noqa: E402
+
+    load_video_agent_env(Path(__file__).resolve().parent.parent)
+except Exception:  # noqa: BLE001 - the detection is optional
+    pass
 
 
 def _dump(data, out: str | None) -> None:
@@ -171,6 +181,34 @@ def _product(path: str | None) -> dict | None:
     return {"name": name, "selling_points": points, "images": images}
 
 
+def _detect_product_shots(sheet: dict, enabled: bool) -> list[dict]:
+    """The shots that show a product, as the vision model sees them.
+
+    A gateway that is not configured, a model that refuses and a network that
+    is down all end the same way: the shots are not known, and the user picks
+    them by hand. Nothing here is worth failing a remake over.
+    """
+    if not enabled:
+        return []
+    try:
+        from src import product_shots as ps
+    except Exception:  # noqa: BLE001 - the module is optional
+        return []
+    if not ps.configured():
+        print("note: no vision gateway configured; the product shots are not detected")
+        return []
+    try:
+        found = ps.find_product_shots(sheet.get("shots") or [])
+    except Exception as exc:  # noqa: BLE001 - detection is a hint, never a gate
+        print(f"note: the product shots could not be detected ({exc})")
+        return []
+    if found:
+        print(f"product shots detected: {[item['shot'] for item in found]}")
+    else:
+        print("note: no product shot detected; the user picks them by hand")
+    return found
+
+
 def cmd_start(args) -> int:
     default = Path(__file__).resolve().parent.parent / "output" / f"remake_{Path(args.input).expanduser().stem}"
     out_dir = Path(args.out).expanduser() if args.out else default
@@ -183,12 +221,15 @@ def cmd_start(args) -> int:
         raise SystemExit(f"the breakdown has no shots: {pkg_path}")
     product = _product(getattr(args, "product", None))
     if product:
-        rr.apply_product_to_sheet(sheet, product)
+        detected = _detect_product_shots(sheet, not getattr(args, "no_detect", False))
+        rr.apply_product_to_sheet(sheet, product, detected)
     inputs = out_dir / "inputs"
     inputs.mkdir(exist_ok=True)
     (inputs / "reference_sheet.json").write_text(json.dumps(sheet, ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8")
     brief = rr.remake_brief(sheet, engine=_engine(args.engine))
-    if product:
+    if product and not brief.get("product"):
+        # The sheet carries the product with the shots it belongs to; the raw
+        # file is the fallback for a sheet that could not take it.
         brief["product"] = product
     (out_dir / "remake_brief.json").write_text(json.dumps(brief, ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8")
     md = rr.brief_markdown(brief)
@@ -316,6 +357,8 @@ def main() -> int:
     s.add_argument("--root", action="append", help="where to look for an existing breakdown (repeatable)")
     s.add_argument("--engine", help="video engine, to count calls against its per-call limit")
     s.add_argument("--product", help="JSON file with the product a commerce remake is built around: {name, selling_points, images}")
+    s.add_argument("--no-detect", action="store_true",
+                   help="do not look for the shots that show a product; the user picks them by hand")
     s.set_defaults(func=cmd_start)
     s = sub.add_parser("recipes", help="list installed recipes beside the video's facts, or check a chosen one (no paid call)")
     s.add_argument("pkg")
