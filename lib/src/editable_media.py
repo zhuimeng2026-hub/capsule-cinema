@@ -192,6 +192,86 @@ def repaint(source: Path, reference: Path | None, edit: dict, output: Path, requ
     original.save(output)
 
 
+def local_composite(source: Path, overlay: Path, edit: dict, output: Path) -> None:
+    """Alpha-composite a transparent PNG onto a shot frame. Local only, no provider.
+
+    ``edit["placement"]`` uses normalized coordinates: ``height`` is the fraction
+    of the frame height the subject occupies, ``x`` is the horizontal center, and
+    ``y`` is the bottom edge of the subject. ``erase_rect`` optionally removes the
+    original subject first with FFmpeg delogo (best on simple/flat backgrounds).
+    """
+    from PIL import Image, ImageOps
+
+    with Image.open(source) as image:
+        base = ImageOps.exif_transpose(image).convert("RGB")
+    if rect := edit.get("erase_rect"):
+        left, top, right, bottom = region_box(rect, base.width, base.height)
+        left, top = max(2, left - left % 2), max(2, top - top % 2)
+        right = min(base.width - 2, right + right % 2)
+        bottom = min(base.height - 2, bottom + bottom % 2)
+        if right - left < 2 or bottom - top < 2:
+            raise ValueError("erase_rect is too small or too close to the frame edge for FFmpeg")
+        masked = output.with_name("erase-source.png")
+        erased = output.with_name("erased.png")
+        base.save(masked)
+        ffmpeg(
+            output.parent, "-i", masked.name,
+            "-vf", f"delogo=x={left}:y={top}:w={right-left}:h={bottom-top}",
+            "-frames:v", "1", erased.name,
+        )
+        with Image.open(erased) as image:
+            base = ImageOps.exif_transpose(image).convert("RGB")
+
+    with Image.open(overlay) as image:
+        foreground = ImageOps.exif_transpose(image).convert("RGBA")
+    bbox = foreground.getchannel("A").getbbox()
+    if not bbox:
+        raise ValueError("The overlay image has no visible pixels; a transparent PNG is required")
+    placement = edit.get("placement") or {}
+    try:
+        height_ratio = float(placement.get("height", 0.55))
+        center_x = float(placement.get("x", 0.5))
+        bottom_ratio = float(placement.get("y", 0.92))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("placement values must be numbers") from exc
+    if not 0.05 <= height_ratio <= 2 or not 0 <= center_x <= 1 or not 0 < bottom_ratio <= 1.2:
+        raise ValueError("placement must have height in [0.05,2], x in [0,1], y in (0,1.2]")
+
+    foreground = foreground.crop(bbox)
+    target_h = max(1, int(base.height * height_ratio))
+    width = max(1, int(foreground.width * target_h / foreground.height))
+    foreground = foreground.resize((width, target_h), Image.LANCZOS)
+    left = max(0, min(base.width - width, int(base.width * center_x) - width // 2))
+    top = max(0, min(base.height - target_h, int(base.height * bottom_ratio) - target_h))
+    base = base.convert("RGBA")
+    base.alpha_composite(foreground, (left, top))
+    base.convert("RGB").save(output)
+
+
+def local_kenburns(image: Path, output: Path, duration: float, zoom: float = 0.06) -> None:
+    """Turn a still image into a slow push-in clip locally. No provider or quota."""
+    from PIL import Image
+
+    if not math.isfinite(duration) or duration <= 0:
+        raise ValueError("duration must be positive for a local push-in clip")
+    with Image.open(image) as source:
+        width, height = source.size
+    width, height = max(2, width // 2 * 2), max(2, height // 2 * 2)
+    frames = max(1, int(duration * 25))
+    step = zoom / frames
+    vf = (
+        f"zoompan=z='min(zoom+{step:.8f},1+{zoom:.4f})':d=1:"
+        "x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+        f"s={width}x{height}:fps=25"
+    )
+    ffmpeg(
+        output.parent, "-loop", "1", "-framerate", "25", "-i", str(image),
+        "-t", f"{duration:.3f}", "-vf", vf, "-c:v", "libx264",
+        "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+        "-an", str(output),
+    )
+
+
 def replace_video(image: Path | None, edit: dict, output: Path, duration: float, ratio: str) -> None:
     from src.video_engines import require_engine_spec
 
