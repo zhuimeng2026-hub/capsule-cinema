@@ -1,6 +1,9 @@
 from pathlib import Path
 from typing import Dict, List, Optional
+import hashlib
+import json
 import os
+import subprocess
 
 from custom_tools.quality_check import VideoQualityCheckerTool
 from custom_tools.video_generation import GenerateAllVideosTool
@@ -8,6 +11,12 @@ from custom_tools.video_generation.video_generation_tool import select_video_pro
 from custom_tools.video_processing import ImageToVideoFallbackTool
 from src.capsule_resolver import resolve_video_fallback
 from src.config_registry import load_tool_registry
+from src.contracts.storyboard_contract import (
+    REUSE_VIDEO_SUFFIXES,
+    is_existing_video_scene,
+    is_still_scene,
+    resolve_reuse_media_path,
+)
 from src.logger import get_logger
 from src.video_generation_config import normalize_video_engine_name
 from .config import CONFIG
@@ -37,6 +46,7 @@ class VideoGenerator:
         execution_directive: Dict | None = None,
         required_flags: Optional[List[str]] = None,
         allow_static_fallback: bool = True,
+        reuse_video_roots: Optional[List[str]] = None,
     ) -> Dict:
         engine = normalize_video_engine_name(engine or CONFIG.DEFAULT_VIDEO_ENGINE)
         enable_quality_check = (
@@ -60,14 +70,52 @@ class VideoGenerator:
             video_route = "image_fallback"
             return self._build_video_result(storyboard, all_outputs, video_route)
 
+        still_indices = [index for index, scene in enumerate(storyboard) if is_still_scene(scene)]
+        reuse_indices = [index for index, scene in enumerate(storyboard) if is_existing_video_scene(scene)]
+        non_engine = set(still_indices) | set(reuse_indices)
+        video_indices = [index for index in range(len(storyboard)) if index not in non_engine]
+        # Explicitly planned still/reused shots never call the paid engine or consume daily quota.
+        all_outputs = self._generate_still_scenes(
+            storyboard=storyboard,
+            image_outputs=image_outputs,
+            output_dir=output_dir,
+            still_indices=still_indices,
+            aspect_ratio=aspect_ratio,
+        )
+        reuse_outputs, reuse_sources = self._reuse_existing_videos(
+            storyboard=storyboard,
+            output_dir=output_dir,
+            reuse_indices=reuse_indices,
+            reuse_video_roots=reuse_video_roots,
+            aspect_ratio=aspect_ratio,
+        )
+        all_outputs.update(reuse_outputs)
+        if video_indices:
+            logger.info(
+                f"🖼️ 显式静帧 {len(still_indices)} 个、复用视频 {len(reuse_indices)} 个；"
+                f"待引擎生成真实视频 {len(video_indices)} 个"
+            )
+        else:
+            logger.info(
+                f"🖼️ 无付费视频调用：静帧 {len(still_indices)} 个、复用视频 {len(reuse_indices)} 个"
+            )
+            if reuse_indices and not still_indices:
+                video_route = "reused_existing_video"
+            elif reuse_indices:
+                video_route = "reuse_and_still"
+            else:
+                video_route = "still_image_only"
+            return self._build_video_result(
+                storyboard, all_outputs, video_route, reuse_sources=reuse_sources
+            )
+
         fallback_engines = self._fallback_engines(engine, required_flags=required_flags)
-        all_outputs = {}
         last_error = None
 
         for current_engine in fallback_engines:
             missing_indices = [
                 index
-                for index in range(len(storyboard))
+                for index in video_indices
                 if not self._is_valid_output(all_outputs.get(index))
             ]
             if not missing_indices:
@@ -100,7 +148,10 @@ class VideoGenerator:
                     if self._is_valid_output(path):
                         all_outputs[index] = path
 
-                success_rate = self._success_rate(all_outputs, len(storyboard))
+                video_generated = sum(
+                    1 for index in video_indices if self._is_valid_output(all_outputs.get(index))
+                )
+                success_rate = video_generated / len(video_indices)
                 if success_rate < 1.0:
                     logger.warning(f"⚠️ 视频生成尚未补齐: {success_rate:.1%}")
             except Exception as exc:
@@ -109,7 +160,7 @@ class VideoGenerator:
 
         missing_indices = [
             index
-            for index in range(len(storyboard))
+            for index in video_indices
             if not self._is_valid_output(all_outputs.get(index))
         ]
         if missing_indices:
@@ -133,6 +184,7 @@ class VideoGenerator:
                     fallback_blocked=True,
                     fallback_blocked_reason=fallback_blocked_reason,
                     error=last_error or "external video engines did not produce all required scene videos",
+                    reuse_sources=reuse_sources,
                 )
             logger.warning(f"🔄 对 {len(missing_indices)} 个缺失场景启用图片备用视频方案，最后错误: {last_error}")
             fallback_outputs = self._fallback_missing_to_image_videos(
@@ -147,7 +199,9 @@ class VideoGenerator:
                     all_outputs[index] = path
             video_route = "image_fallback"
 
-        return self._build_video_result(storyboard, all_outputs, video_route)
+        return self._build_video_result(
+            storyboard, all_outputs, video_route, reuse_sources=reuse_sources
+        )
 
     def _build_video_result(
         self,
@@ -158,18 +212,26 @@ class VideoGenerator:
         fallback_blocked: bool = False,
         fallback_blocked_reason: str = "",
         error: str = "",
+        reuse_sources: Optional[Dict] = None,
     ) -> Dict:
         generated_count = sum(1 for value in all_outputs.values() if self._is_valid_output(value))
         failed_count = len(storyboard) - generated_count
+        still_count = sum(1 for scene in storyboard if is_still_scene(scene))
+        reuse_count = sum(1 for scene in storyboard if is_existing_video_scene(scene))
+        reuse_sources = reuse_sources or {}
         logger.info(f"🎥 视频生成完成: 总计{generated_count}/{len(storyboard)}, 失败{failed_count}个")
 
         return {
             "outputs": all_outputs,
+            "reuse_sources": reuse_sources,
             "summary": {
                 "total": len(storyboard),
                 "generated": generated_count,
                 "failed": failed_count,
                 "regular_count": generated_count,
+                "still_scene_count": still_count,
+                "reused_scene_count": reuse_count,
+                "video_scene_count": len(storyboard) - still_count,
                 "video_route": video_route,
                 "fallback_blocked": fallback_blocked,
                 "fallback_blocked_reason": fallback_blocked_reason,
@@ -313,6 +375,138 @@ class VideoGenerator:
                     logger.warning(f"⚠️ 场景{original_index}视频质量检测失败: {exc}")
                     break
         return video_outputs
+
+    @staticmethod
+    def _still_dimensions(aspect_ratio: str) -> tuple[int, int]:
+        return (1920, 1080) if aspect_ratio == "16:9" else (1080, 1920)
+
+    def _generate_still_scenes(
+        self,
+        storyboard: List[Dict],
+        image_outputs: Dict,
+        output_dir: str,
+        still_indices: List[int],
+        aspect_ratio: str,
+    ) -> Dict:
+        """Render explicitly planned still_image scenes as static clips without paid video calls."""
+        if not still_indices:
+            return {}
+        width, height = self._still_dimensions(aspect_ratio)
+        fallback_dir = Path(output_dir) / "fallback_videos"
+        fallback_dir.mkdir(parents=True, exist_ok=True)
+        still_outputs: Dict = {}
+        for index in still_indices:
+            scene = storyboard[index]
+            image_path = image_outputs.get(index)
+            if not image_path or not Path(str(image_path)).exists():
+                still_outputs[index] = "错误: 图片不可用"
+                continue
+            output_path = fallback_dir / f"scene_{index:02d}_still.mp4"
+            result = self.image_fallback_tool.create_video_from_image(
+                image_path=image_path,
+                output_path=str(output_path),
+                duration=scene.get("duration", CONFIG.DEFAULT_SCENE_DURATION),
+                scene_id=index,
+                animation_type="static",
+                width=width,
+                height=height,
+            )
+            if result.get("status") == "success":
+                still_outputs[index] = result["output_path"]
+            else:
+                still_outputs[index] = f"错误: {result.get('error', '未知错误')}"
+        return still_outputs
+
+    @staticmethod
+    def _probe_video_duration(path: Path) -> float:
+        raw = subprocess.check_output(
+            [
+                "ffprobe", "-v", "error",
+                "-show_entries", "format=duration",
+                "-of", "json", str(path),
+            ],
+            text=True,
+        )
+        return float(json.loads(raw)["format"]["duration"])
+
+    @staticmethod
+    def _sha256_file(path: Path) -> str:
+        digest = hashlib.sha256()
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+
+    def _reuse_existing_videos(
+        self,
+        storyboard: List[Dict],
+        output_dir: str,
+        reuse_indices: List[int],
+        reuse_video_roots: Optional[List[str]],
+        aspect_ratio: str,
+    ) -> tuple[Dict, Dict]:
+        """Normalize trusted local clips into scene clips without any paid engine call."""
+        if not reuse_indices:
+            return {}, {}
+        width, height = self._still_dimensions(aspect_ratio)
+        reuse_dir = Path(output_dir) / "reused"
+        reuse_dir.mkdir(parents=True, exist_ok=True)
+        outputs: Dict = {}
+        sources: Dict = {}
+        for index in reuse_indices:
+            scene = storyboard[index]
+            source = resolve_reuse_media_path(
+                scene,
+                field="existing_video_path",
+                roots=reuse_video_roots,
+                allowed_suffixes=REUSE_VIDEO_SUFFIXES,
+            )
+            if source is None:
+                outputs[index] = "错误: 复用视频路径缺失、格式不支持或不在受控目录内"
+                continue
+            try:
+                source_duration = self._probe_video_duration(source)
+            except Exception as exc:
+                outputs[index] = f"错误: 复用视频无法读取时长: {exc}"
+                continue
+            target_duration = float(scene.get("duration") or CONFIG.DEFAULT_SCENE_DURATION)
+            if source_duration <= 0 or target_duration <= 0:
+                outputs[index] = "错误: 复用视频或分镜时长非法"
+                continue
+            output_path = reuse_dir / f"scene_{index:02d}_reused.mp4"
+            filter_complex = (
+                f"[0:v]scale={width}:{height}:force_original_aspect_ratio=decrease,"
+                f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,"
+                f"setsar=1,fps=24,setpts=PTS*({target_duration}/{source_duration}),"
+                f"trim=duration={target_duration},setpts=PTS-STARTPTS,format=yuv420p[v]"
+            )
+            try:
+                subprocess.run(
+                    [
+                        "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                        "-i", str(source),
+                        "-filter_complex", filter_complex,
+                        "-map", "[v]", "-an",
+                        "-c:v", "libx264", "-preset", "medium", "-crf", "18",
+                        "-r", "24", "-movflags", "+faststart", str(output_path),
+                    ],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+            except subprocess.CalledProcessError as exc:
+                outputs[index] = f"错误: 复用视频规范化失败: {exc.stderr.strip()}"
+                continue
+            outputs[index] = str(output_path)
+            sources[index] = {
+                "source_path": str(source),
+                "sha256": self._sha256_file(source),
+                "source_duration": round(source_duration, 3),
+                "target_duration": target_duration,
+                "output_path": str(output_path),
+            }
+            logger.info(f"♻️ 复用受控视频 {source.name} → scene_{index:02d} ({target_duration:.3f}s)")
+        return outputs, sources
 
     def _fallback_to_image_videos(
         self,

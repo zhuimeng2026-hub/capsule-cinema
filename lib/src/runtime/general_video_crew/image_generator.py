@@ -17,6 +17,7 @@ from custom_tools.image_generation import (
     GenerateSceneImageTool,
     CoverImageGenerator
 )
+from src.contracts.storyboard_contract import REUSE_IMAGE_SUFFIXES, resolve_reuse_media_path
 from src.logger import get_logger
 from src.video_generation_config import get_default_image_engine
 from .config import CONFIG, REF_TYPE, GEN_MODE
@@ -102,7 +103,8 @@ class ImageGenerator:
         engine: str = None,
         scene_timeout_seconds: float = None,
         user_reference_images: List[str] = None,
-        capsule_category: str = None
+        capsule_category: str = None,
+        reuse_image_roots: List[str] = None
     ) -> Dict:
         """
         批量生成场景图片（支持并发，智能选择文生图/图生图）
@@ -145,10 +147,32 @@ class ImageGenerator:
         if ref_mapping.get('force_product_reference_for_scenes'):
             max_workers = min(max_workers, int(os.getenv('IMAGE_REFERENCE_CONCURRENCY', '1')))
             logger.info(f"🐢 商品参考图生成限制图片并发为 {max_workers}")
-        batch_timeout_seconds = scene_timeout_seconds * max(1, math.ceil(len(storyboard) / max(1, max_workers)))
+        # Explicitly declared local stills are reused inside trusted roots without calling the image engine.
+        reused_images: Dict[int, Dict] = {}
+        for i, scene in enumerate(storyboard):
+            source = resolve_reuse_media_path(
+                scene,
+                field="existing_image_path",
+                roots=reuse_image_roots,
+                allowed_suffixes=REUSE_IMAGE_SUFFIXES,
+            )
+            if source is None:
+                continue
+            reused_images[i] = {
+                'scene_id': scene.get('scene_id', i),
+                'image_path': str(source),
+                'generation_mode': 'reused_local',
+                'status': 'success',
+                'index': i,
+                'reused': True,
+            }
+        if reused_images:
+            logger.info(f"♻️ 复用受控本地静帧 {len(reused_images)} 张，跳过文生图引擎")
+        pending_indices = [i for i in range(len(storyboard)) if i not in reused_images]
+        batch_timeout_seconds = scene_timeout_seconds * max(1, math.ceil(len(pending_indices) / max(1, max_workers)))
 
         # 并发生成场景图片
-        generated_images = []
+        generated_images = list(reused_images.values())
 
         logger.info(f"📸 开始并发生成 {len(storyboard)} 个场景图片（最大{max_workers}并发）...")
         if enable_quality_check:
@@ -168,9 +192,9 @@ class ImageGenerator:
             futures = {
                 executor.submit(
                     self._generate_single_scene,
-                    i, scene, ref_mapping, output_dir, aspect_ratio, max_retries, enable_moderation, enable_quality_check, style_reference_variants, engine
+                    i, storyboard[i], ref_mapping, output_dir, aspect_ratio, max_retries, enable_moderation, enable_quality_check, style_reference_variants, engine
                 ): i
-                for i, scene in enumerate(storyboard)
+                for i in pending_indices
             }
             pending = set(futures)
 
@@ -221,6 +245,7 @@ class ImageGenerator:
             'successful': sum(1 for img in generated_images if img['status'] == 'success'),
             'failed': sum(1 for img in generated_images if img['status'] == 'failed'),
             'timed_out': sum(1 for img in generated_images if img.get('error') == 'scene_image_generation_timeout'),
+            'reused': sum(1 for img in generated_images if img.get('reused')),
         }
 
         if enable_quality_check:

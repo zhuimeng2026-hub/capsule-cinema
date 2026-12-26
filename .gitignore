@@ -91,6 +91,8 @@ scripts/remotion_video/
 !/tests/test_editable_project.py
 !/tests/test_remake_handoff_schema.py
 !/tests/test_produce_video_storyboard.py
+!/tests/test_still_scene.py
+!/tests/test_reuse_video.py
 
 # 非公开渠道适配器（使用中性本地文件名，保留本机但不进入公开仓库）
 /lib/custom_tools/**/local_*_adapter*.py

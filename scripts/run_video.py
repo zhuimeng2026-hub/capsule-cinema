@@ -40,7 +40,11 @@ from src.capsules.lifecycle import (  # noqa: E402
 from src.capsules.loader import load_definition  # noqa: E402
 from src.capsules.result import success  # noqa: E402
 from src.utils.output_paths import get_output_base_dir  # noqa: E402
-from src.video_generation_config import CONFIG, get_default_image_engine  # noqa: E402
+from src.video_generation_config import (  # noqa: E402
+    CONFIG,
+    get_default_image_engine,
+    resolve_engine_overrides,
+)
 
 load_video_agent_env(_SKILL_DIR)
 # ─────────────────────────────────────────────────────────
@@ -377,6 +381,11 @@ def main():
         action="store_true",
         help="接受 Preflight 选用合法替代工具或显式降级；未接受时生成阶段会阻止 needs_confirmation 的胶囊",
     )
+    parser.add_argument(
+        "--reuse_media_roots",
+        default=None,
+        help="受控复用素材根目录（JSON 字符串数组）；分镜中 existing_video_path / existing_image_path 必须落在这些目录或分镜所在项目目录内",
+    )
 
     args = parser.parse_args()
     user_requirements = args.user_requirements
@@ -490,8 +499,9 @@ def main():
     add_background_music = args.add_background_music
     if add_background_music is None:
         add_background_music = capsule_defaults.get("add_background_music", True)
-    image_engine = args.image_engine or capsule_defaults.get("image_engine")
-    video_engine = args.video_engine or capsule_defaults.get("video_engine")
+    image_engine, video_engine = resolve_engine_overrides(
+        args.image_engine, args.video_engine, capsule_params, capsule_defaults
+    )
     force_image_fallback_video = bool(capsule_defaults.get("force_image_fallback_video"))
     video_generation_route = capsule_defaults.get("video_generation_route")
 
@@ -541,6 +551,11 @@ def main():
             kwargs["capsule_execution_plan"] = capsule_execution_plan
     if storyboard_path:
         kwargs["storyboard_path"] = storyboard_path
+    if args.reuse_media_roots:
+        roots = json.loads(args.reuse_media_roots)
+        if not isinstance(roots, list) or not all(isinstance(item, str) for item in roots):
+            raise SystemExit("--reuse_media_roots must be a JSON array of directory paths")
+        kwargs["reuse_media_roots"] = roots
 
     from src.contracts.production_contract import (
         append_decision,

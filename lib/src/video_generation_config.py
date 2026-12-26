@@ -4,7 +4,7 @@
 
 from dataclasses import dataclass, field
 import os
-from typing import Dict, List
+from typing import Any, Dict, List
 
 from src.utils.font_utils import DEFAULT_FONT_PATH as _DEFAULT_FONT_PATH
 
@@ -139,6 +139,28 @@ def get_default_image_engine() -> str:
     )
 
 
+def resolve_engine_overrides(
+    cli_image: Any,
+    cli_video: Any,
+    capsule_params: Any,
+    capsule_defaults: Any,
+) -> tuple[str | None, str | None]:
+    """Resolve image/video engines: CLI flag > capsule_params > capsule defaults."""
+
+    def pick(*candidates: Any) -> str | None:
+        for candidate in candidates:
+            if isinstance(candidate, str) and candidate.strip():
+                return candidate.strip()
+        return None
+
+    params = capsule_params if isinstance(capsule_params, dict) else {}
+    defaults = capsule_defaults if isinstance(capsule_defaults, dict) else {}
+    return (
+        pick(cli_image, params.get("image_engine"), defaults.get("image_engine")),
+        pick(cli_video, params.get("video_engine"), defaults.get("video_engine")),
+    )
+
+
 def get_mode_description(mode: str) -> str:
     """Return a human-readable description for a generation mode."""
     return MODE.MODE_DESCRIPTIONS.get(mode, "未知模式")
@@ -191,6 +213,7 @@ __all__ = [
     "VIDEO_TYPE",
     "SUBTITLE_LANG",
     "get_default_image_engine",
+    "resolve_engine_overrides",
     "normalize_video_engine_name",
     "supported_video_engines",
     "get_mode_description",
