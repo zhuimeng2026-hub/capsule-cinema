@@ -344,6 +344,12 @@ class AgnoGeneralVideoFlow(BaseVideoFlow):
             json.dumps(saved_document, ensure_ascii=False, indent=2) + '\n',
             encoding='utf-8',
         )
+        project_root = path.parent.resolve()
+        self.state['reuse_media_roots'] = list(self.state.get('reuse_media_roots') or []) + [
+            str(project_root),
+            str(project_root / 'work' / 'videos'),
+            str(project_root / 'work' / 'images'),
+        ]
         callback = self.state.get('progress_callback')
         if callable(callback):
             callback('workspace_created', workspace_dir=str(workspace_dir))
@@ -437,6 +443,7 @@ class AgnoGeneralVideoFlow(BaseVideoFlow):
                 'capsule_execution_plan': kwargs.get('capsule_execution_plan') or {},
                 'delivery_promise': kwargs.get('delivery_promise') or {},
                 'source_review_path': kwargs.get('source_review_path', ''),
+                'reuse_media_roots': list(kwargs.get('reuse_media_roots') or []),
                 'reference_analysis_path': kwargs.get('reference_analysis_path', ''),
                 'capsule_params': kwargs.get('capsule_params') or {},
                 'locked_storyboard_path': kwargs.get('storyboard_path') or '',
@@ -950,6 +957,7 @@ class AgnoGeneralVideoFlow(BaseVideoFlow):
                 engine=image_engine,
                 user_reference_images=self.state.get('user_reference_images', []),
                 capsule_category=self.state.get('capsule_category'),
+                reuse_image_roots=self.state.get('reuse_media_roots'),
             )
             self.state['image_generation_result'] = image_result
             logger.info(f"✅ 场景图片生成完成")
@@ -979,6 +987,7 @@ class AgnoGeneralVideoFlow(BaseVideoFlow):
                 execution_directive=self.state.get('capsule_video_directive') or None,
                 required_flags=self.state.get('video_role_requirements') or None,
                 allow_static_fallback=self._allows_static_video_fallback(),
+                reuse_video_roots=self.state.get('reuse_media_roots'),
             )
             self.state['video_generation_result'] = video_result
             logger.info(f"✅ 视频生成完成")
@@ -1485,7 +1494,7 @@ class AgnoGeneralVideoFlow(BaseVideoFlow):
                 'video_generation': (self.state.get('video_generation_result') or {}).get('summary', {}),
                 'image_generation': (self.state.get('image_generation_result') or {}).get('summary', {}),
                 'generation_blockers': self._generation_blockers(),
-                'audio_generated': bool(self.state.get('audio_generation_result')),
+                'audio_generated': self._has_audio_outputs(),
                 'subtitles_added': bool(self.state.get('subtitled_video_result')),
                 'bgm_added': bool(self.state.get('bgm_added_result')),
             },
@@ -1495,6 +1504,30 @@ class AgnoGeneralVideoFlow(BaseVideoFlow):
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
         logger.info(f"📦 artifact manifest 已保存: {manifest_path}")
         return str(manifest_path)
+
+    def _has_audio_outputs(self) -> bool:
+        """True only when audio generation produced real output files (not just an empty dict)."""
+        result = self.state.get('audio_generation_result')
+        if not isinstance(result, dict):
+            return False
+        outputs = result.get('outputs')
+        if isinstance(outputs, dict):
+            candidates = list(outputs.values())
+        elif isinstance(outputs, list):
+            candidates = outputs
+        else:
+            return False
+        for candidate in candidates:
+            if isinstance(candidate, dict):
+                candidate = candidate.get('output_path') or candidate.get('path')
+            if not isinstance(candidate, str) or not candidate.strip():
+                continue
+            if candidate.startswith('错误') or candidate.lower().startswith('error'):
+                continue
+            path = Path(candidate)
+            if path.is_file() and path.stat().st_size > 0:
+                return True
+        return False
 
     def _allows_static_video_fallback(self) -> bool:
         """Return whether generic still-image video fallback may stand in for failed I2V."""
@@ -1570,7 +1603,9 @@ class AgnoGeneralVideoFlow(BaseVideoFlow):
                 'video_fallback_blocked_reason': video_summary.get('fallback_blocked_reason', ''),
                 'image_generated': image_summary.get('successful'),
                 'image_failed': image_summary.get('failed'),
-                'audio_generated': bool(self.state.get('audio_generation_result')),
+                'audio_generated': self._has_audio_outputs(),
+                'reused_scene_count': video_summary.get('reused_scene_count', 0),
+                'still_scene_count': video_summary.get('still_scene_count', 0),
                 'subtitles_added': self.state.get('add_subtitles', True),
                 'bgm_added': bool(self.state.get('bgm_added_result')),
                 'total_time': self.state.get('total_time_formatted'),

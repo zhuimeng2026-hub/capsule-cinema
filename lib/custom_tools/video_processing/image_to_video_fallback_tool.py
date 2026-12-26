@@ -190,7 +190,9 @@ class ImageToVideoFallbackTool(BaseTool):
         output_path: str,
         duration: float = 5.0,
         scene_id: int = 0,
-        animation_type: str = 'auto'
+        animation_type: str = 'auto',
+        width: Optional[int] = None,
+        height: Optional[int] = None,
     ) -> Dict:
         """
         简化的图片转视频接口，自动选择合适的动画效果
@@ -201,6 +203,8 @@ class ImageToVideoFallbackTool(BaseTool):
             duration: 视频时长
             scene_id: 分镜ID（用于生成不同的随机效果）
             animation_type: 动画类型，默认 auto
+            width: 输出宽度，默认 1080
+            height: 输出高度，默认 1920
 
         Returns:
             结果字典
@@ -208,12 +212,17 @@ class ImageToVideoFallbackTool(BaseTool):
         # 设置随机种子，让相同scene_id生成相同的动画效果
         random.seed(scene_id)
 
-        result = self._run(
-            image_path=image_path,
-            output_path=output_path,
-            duration=duration,
-            animation_type=animation_type
-        )
+        run_kwargs = {
+            'image_path': image_path,
+            'output_path': output_path,
+            'duration': duration,
+            'animation_type': animation_type,
+        }
+        if width is not None:
+            run_kwargs['width'] = width
+        if height is not None:
+            run_kwargs['height'] = height
+        result = self._run(**run_kwargs)
 
         # 重置随机种子
         random.seed()

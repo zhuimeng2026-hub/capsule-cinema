@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import os
 import time
+import uuid
 from pathlib import Path
 from typing import Any, Optional, Type
 
@@ -140,7 +141,10 @@ class _GatewayVideoTool(BaseTool):
                 resolved_dir = resolve_video_output_dir(output_dir, None, DEFAULT_OUTPUT_DIR, ())
             except ValueError as exc:
                 return {"success": False, "engine": engine, "error": str(exc)}
-            destination = Path(resolved_dir) / f"{engine.replace('.', '_')}_{int(time.time())}.mp4"
+            destination = (
+                Path(resolved_dir)
+                / f"{engine.replace('.', '_')}_{int(time.time())}_{uuid.uuid4().hex[:8]}.mp4"
+            )
 
         try:
             result = gw.generate_video(

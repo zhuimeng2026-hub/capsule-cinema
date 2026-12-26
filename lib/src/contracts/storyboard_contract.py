@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 try:
@@ -75,6 +76,74 @@ def _to_int(value: Any, default: int | None = None) -> int | None:
         return int(value)
     except (TypeError, ValueError):
         return default
+
+
+STILL_IMAGE_GENERATION_TYPE = "still_image"
+EXISTING_VIDEO_GENERATION_TYPE = "existing_video"
+
+REUSE_VIDEO_SUFFIXES = frozenset({".mp4", ".mov", ".webm", ".mkv"})
+REUSE_IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".webp"})
+
+
+def _scene_field(scene: Any, key: str) -> Any:
+    if isinstance(scene, dict):
+        return scene.get(key)
+    return getattr(scene, key, None)
+
+
+def is_still_scene(scene: Any) -> bool:
+    """True for explicitly planned still shots (not failed-I2V fallback)."""
+    return str(_scene_field(scene, "video_generation_type") or "").strip() == STILL_IMAGE_GENERATION_TYPE
+
+
+def is_existing_video_scene(scene: Any) -> bool:
+    """True for explicitly planned shots that reuse an existing local video clip."""
+    return str(_scene_field(scene, "video_generation_type") or "").strip() == EXISTING_VIDEO_GENERATION_TYPE
+
+
+def is_reuse_path_allowed(path: str | Path, roots: Any) -> bool:
+    """Only allow reuse media located inside one of the explicitly trusted roots."""
+    if not roots:
+        return False
+    try:
+        resolved = Path(path).expanduser().resolve(strict=True)
+    except (OSError, RuntimeError):
+        return False
+    for root in roots:
+        try:
+            root_resolved = Path(root).expanduser().resolve(strict=True)
+        except (OSError, RuntimeError):
+            continue
+        try:
+            resolved.relative_to(root_resolved)
+            return True
+        except ValueError:
+            continue
+    return False
+
+
+def resolve_reuse_media_path(
+    scene: Any,
+    *,
+    field: str,
+    roots: Any,
+    allowed_suffixes: frozenset[str] | set[str],
+) -> Path | None:
+    """Resolve an explicitly declared local reuse path within trusted roots."""
+    raw = _scene_field(scene, field)
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    candidate = Path(raw.strip()).expanduser()
+    if not candidate.is_absolute():
+        root_list = list(roots or [])
+        if not root_list:
+            return None
+        candidate = Path(root_list[0]).expanduser() / candidate
+    if candidate.suffix.lower() not in allowed_suffixes:
+        return None
+    if not is_reuse_path_allowed(candidate, roots):
+        return None
+    return candidate.resolve(strict=True)
 
 
 def get_storyboard_scenes(data: dict[str, Any]) -> list[dict[str, Any]]:
@@ -185,7 +254,11 @@ class SceneContract(BaseModel):
     scene_id: int = 0
     description: str = ""
     duration: float = 5.0
+    # "image_to_video" consumes a paid video clip; "still_image" renders a static clip from the scene image;
+    # "existing_video" reuses a trusted local clip without calling any paid video engine.
     video_generation_type: str = "image_to_video"
+    existing_video_path: str = ""
+    existing_image_path: str = ""
     chapter_id: str = "chapter_01"
     continuity_group: str = ""
     character_ids: list[str] = Field(default_factory=list)
@@ -204,6 +277,22 @@ class SceneContract(BaseModel):
     @classmethod
     def normalize_ids(cls, value: Any) -> list[str]:
         return _clean_list(value)
+
+    @field_validator("duration")
+    @classmethod
+    def validate_positive_duration(cls, value: float) -> float:
+        duration = float(value)
+        if duration <= 0:
+            raise ValueError("scene duration must be positive")
+        return duration
+
+    @field_validator("video_generation_type")
+    @classmethod
+    def validate_generation_type(cls, value: str) -> str:
+        kind = str(value).strip()
+        if not kind:
+            raise ValueError("video_generation_type must be non-empty")
+        return kind
 
     @model_validator(mode="after")
     def fill_continuity_defaults(self) -> "SceneContract":
