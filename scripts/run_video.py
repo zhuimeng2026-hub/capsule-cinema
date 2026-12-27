@@ -40,7 +40,7 @@ from src.capsules.lifecycle import (  # noqa: E402
 from src.capsules.loader import load_definition  # noqa: E402
 from src.capsules.result import success  # noqa: E402
 from src.utils.output_paths import get_output_base_dir  # noqa: E402
-from src.video_generation_config import CONFIG, get_default_image_engine  # noqa: E402
+from src.video_generation_config import CONFIG, get_default_image_engine, resolve_video_engine  # noqa: E402
 
 load_video_agent_env(_SKILL_DIR)
 # ─────────────────────────────────────────────────────────
@@ -491,7 +491,9 @@ def main():
     if add_background_music is None:
         add_background_music = capsule_defaults.get("add_background_music", True)
     image_engine = args.image_engine or capsule_defaults.get("image_engine")
-    video_engine = args.video_engine or capsule_defaults.get("video_engine")
+    video_engine = resolve_video_engine(
+        args.video_engine, capsule_params, capsule_defaults
+    )
     force_image_fallback_video = bool(capsule_defaults.get("force_image_fallback_video"))
     video_generation_route = capsule_defaults.get("video_generation_route")
 

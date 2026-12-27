@@ -74,5 +74,128 @@ class ProduceVideoStoryboardTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("--storyboard_path", captured["args"])
 
 
+
+
+class ResolveVideoEngineTest(unittest.TestCase):
+    def test_capsule_params_is_used_when_cli_omits_engine(self):
+        from src.video_generation_config import resolve_video_engine
+
+        self.assertEqual(
+            resolve_video_engine(None, {"video_engine": "gateway-minimax-h3"}, {}),
+            "gateway-minimax-h3",
+        )
+
+    def test_cli_engine_overrides_capsule_params(self):
+        from src.video_generation_config import resolve_video_engine
+
+        self.assertEqual(
+            resolve_video_engine(
+                "gateway-minimax-hailuo-2.3",
+                {"video_engine": "gateway-minimax-h3"},
+                {"video_engine": "gateway-seedance2.0"},
+            ),
+            "gateway-minimax-hailuo-2.3",
+        )
+
+    def test_capsule_params_overrides_capsule_defaults(self):
+        from src.video_generation_config import resolve_video_engine
+
+        self.assertEqual(
+            resolve_video_engine(
+                None,
+                {"video_engine": "gateway-minimax-h3"},
+                {"video_engine": "gateway-seedance2.0"},
+            ),
+            "gateway-minimax-h3",
+        )
+
+    def test_capsule_defaults_kept_when_capsule_params_omits_engine(self):
+        from src.video_generation_config import resolve_video_engine
+
+        self.assertEqual(
+            resolve_video_engine(
+                None,
+                {"image_engine": "minimax-image-01"},
+                {"video_engine": "gateway-minimax-hailuo-2.3"},
+            ),
+            "gateway-minimax-hailuo-2.3",
+        )
+
+    def test_blank_or_non_string_values_fall_back(self):
+        from src.video_generation_config import resolve_video_engine
+
+        self.assertEqual(
+            resolve_video_engine(
+                "  ",
+                {"video_engine": "  "},
+                {"video_engine": "gateway-minimax-h3"},
+            ),
+            "gateway-minimax-h3",
+        )
+        self.assertEqual(
+            resolve_video_engine(None, {"video_engine": 123}, {"video_engine": ""}),
+            "",
+        )
+        self.assertEqual(resolve_video_engine(None, None, None), "")
+
+
+class RunVideoEngineKwargsTest(unittest.TestCase):
+    """Run run_video.main() with the flow stubbed to inspect forwarded kwargs."""
+
+    def invoke(self, extra_args):
+        import contextlib
+        import io
+        import sys
+
+        scripts = str(ROOT / "scripts")
+        if scripts not in sys.path:
+            sys.path.insert(0, scripts)
+        import run_video
+
+        captured = {}
+
+        def fake_flow(**kwargs):
+            captured.update(kwargs)
+            return {"success": True, "workspace_dir": ""}
+
+        argv = [
+            "run_video.py",
+            "--user_requirements",
+            "a cat",
+            "--storyboard_only",
+            *extra_args,
+        ]
+        out = io.StringIO()
+        with patch.object(sys, "argv", argv):
+            with patch(
+                "video_workflows.general_video.flow.run_general_video_flow",
+                side_effect=fake_flow,
+            ):
+                with contextlib.redirect_stdout(out):
+                    run_video.main()
+        self.assertIn("run_status", json.loads(out.getvalue()))
+        return captured
+
+    def test_capsule_params_video_engine_reaches_kwargs(self):
+        captured = self.invoke(
+            [
+                "--capsule_params_json",
+                json.dumps({"video_engine": "gateway-minimax-h3"}),
+            ]
+        )
+        self.assertEqual(captured.get("video_engine"), "gateway-minimax-h3")
+
+    def test_cli_engine_still_wins_over_capsule_params(self):
+        captured = self.invoke(
+            [
+                "--video_engine",
+                "gateway-minimax-hailuo-2.3",
+                "--capsule_params_json",
+                json.dumps({"video_engine": "gateway-minimax-h3"}),
+            ]
+        )
+        self.assertEqual(captured.get("video_engine"), "gateway-minimax-hailuo-2.3")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -177,6 +177,25 @@ def get_recommended_engine(video_generation_mode: str) -> str:
     return CONFIG.DEFAULT_VIDEO_ENGINE
 
 
+def _clean_engine(value: object) -> str:
+    return value.strip() if isinstance(value, str) and value.strip() else ""
+
+
+def resolve_video_engine(
+    cli_engine: str | None = None,
+    capsule_params: dict[str, object] | None = None,
+    capsule_defaults: dict[str, object] | None = None,
+) -> str:
+    """Resolve the forced video engine: CLI flag > capsule_params > capsule defaults."""
+    params = capsule_params if isinstance(capsule_params, dict) else {}
+    defaults = capsule_defaults if isinstance(capsule_defaults, dict) else {}
+    for candidate in (cli_engine, params.get("video_engine"), defaults.get("video_engine")):
+        value = _clean_engine(candidate)
+        if value:
+            return value
+    return ""
+
+
 __all__ = [
     "VideoGenerationConfig",
     "VideoGenerationMode",
@@ -196,4 +215,5 @@ __all__ = [
     "get_mode_description",
     "validate_video_engine",
     "get_recommended_engine",
+    "resolve_video_engine",
 ]
