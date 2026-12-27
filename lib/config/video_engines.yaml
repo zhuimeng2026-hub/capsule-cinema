@@ -295,6 +295,10 @@ engines:
     status: local_overlay
     capabilities:
       duration_range: [4, 15]
+      # Models this engine key can serve. The relay only ever submits the
+      # operator-configured model, so the list exists for the studio's own
+      # validation, not as a server-side allow list.
+      models: [MiniMax-H3, MiniMax-H3-Highspeed, MiniMax-H3-Lite, MiniMax-H3-Max]
       # H3-Max (and Turbo) start at 5s; other H3 variants start at 4s.
       model_durations:
         MiniMax-H3: [4, 15]
@@ -304,6 +308,20 @@ engines:
         MiniMax-H3-NC: [4, 15]
         MiniMax-H3-Max: [5, 15]
         MiniMax-H3-Max-Turbo: [5, 15]
+      # Per-model resolution tiers and the tier used when the caller omits one.
+      # The engine-level "resolutions" list is the union of every model, so it
+      # must never be used as a per-model default (2K would be picked for a
+      # model that has no 2K tier).
+      model_resolutions:
+        MiniMax-H3: [768P, 2K]
+        MiniMax-H3-Highspeed: [480P, 768P]
+        MiniMax-H3-Lite: [480P, 768P]
+        MiniMax-H3-Max: [480P, 768P]
+      model_default_resolution:
+        MiniMax-H3: 2K
+        MiniMax-H3-Highspeed: 480P
+        MiniMax-H3-Lite: 480P
+        MiniMax-H3-Max: 480P
       default_duration: 5
       aspect_ratios: ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"]
       resolutions: [480P, 768P, 2K]

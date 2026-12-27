@@ -423,6 +423,7 @@ class AgnoGeneralVideoFlow(BaseVideoFlow):
                 'voice_volume': kwargs.get('voice_volume', 1.5),
                 'manual_image_engine': normalize_image_engine_name(kwargs.get('image_engine')),
                 'manual_video_engine': normalize_video_engine_name(kwargs.get('video_engine')) if kwargs.get('video_engine') else None,
+                'video_resolution': kwargs.get('video_resolution') or None,
                 'force_image_fallback_video': bool(kwargs.get('force_image_fallback_video', False)),
                 'video_generation_route': kwargs.get('video_generation_route', ''),
                 'enable_image_quality_check': kwargs.get('enable_image_quality_check', CONFIG.ENABLE_IMAGE_QUALITY_CHECK),
@@ -968,6 +969,7 @@ class AgnoGeneralVideoFlow(BaseVideoFlow):
                 engine=self.state['engine_selection'].get('video_engine', CONFIG.DEFAULT_VIDEO_ENGINE),
                 enable_quality_check=self.state.get('enable_video_quality_check', CONFIG.ENABLE_VIDEO_QUALITY_CHECK),
                 aspect_ratio=self.state.get('aspect_ratio', CONFIG.DEFAULT_ASPECT_RATIO),
+                resolution=self.state.get('video_resolution') or None,
                 force_image_fallback=self.state.get('force_image_fallback_video', False),
                 fallback_animation_type=(
                     'ken_burns'

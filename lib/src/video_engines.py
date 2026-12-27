@@ -60,6 +60,47 @@ class VideoEngineSpec:
                 return int(low), int(high)
         return self.duration_range
 
+    def resolutions_for_model(self, model: str) -> tuple[str, ...]:
+        """Resolution tiers one model accepts.
+
+        The engine-level ``resolutions`` list is the union over every model the
+        engine key can serve, so it must not be used for a single model: a tier
+        only one model owns would be offered to the others. Models without
+        their own entry get the tiers no single model owns.
+        """
+        records = self.cap("model_resolutions") or {}
+        name = (model or "").strip().lower()
+        for key, values in records.items():
+            if name == key.lower():
+                return tuple(str(item) for item in values)
+        return self.shared_resolutions()
+
+    def shared_resolutions(self) -> tuple[str, ...]:
+        """Engine tiers that are not exclusive to a single documented model."""
+        records = self.cap("model_resolutions") or {}
+        owners: dict[str, int] = {}
+        for values in records.values():
+            for item in values:
+                key = str(item).upper()
+                owners[key] = owners.get(key, 0) + 1
+        tiers = [str(item) for item in (self.cap("resolutions") or [])]
+        shared = [item for item in tiers if owners.get(item.upper(), 0) != 1]
+        return tuple(shared) if shared else tuple(tiers)
+
+    def default_resolution_for_model(self, model: str) -> str:
+        """The tier used when the caller does not ask for one.
+
+        A per-model default wins; otherwise the highest tier no single model
+        owns is used, so a model never inherits another model's exclusive tier.
+        """
+        records = self.cap("model_default_resolution") or {}
+        name = (model or "").strip().lower()
+        for key, value in records.items():
+            if name == key.lower():
+                return str(value)
+        tiers = self.resolutions_for_model(model)
+        return tiers[-1] if tiers else ""
+
     @property
     def automatic_duration(self) -> Optional[int]:
         value = self.cap("automatic_duration")

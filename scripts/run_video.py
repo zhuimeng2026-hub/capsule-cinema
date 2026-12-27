@@ -40,7 +40,12 @@ from src.capsules.lifecycle import (  # noqa: E402
 from src.capsules.loader import load_definition  # noqa: E402
 from src.capsules.result import success  # noqa: E402
 from src.utils.output_paths import get_output_base_dir  # noqa: E402
-from src.video_generation_config import CONFIG, get_default_image_engine, resolve_video_engine  # noqa: E402
+from src.video_generation_config import (  # noqa: E402
+    CONFIG,
+    get_default_image_engine,
+    resolve_video_engine,
+    resolve_video_resolution,
+)
 
 load_video_agent_env(_SKILL_DIR)
 # ─────────────────────────────────────────────────────────
@@ -494,6 +499,9 @@ def main():
     video_engine = resolve_video_engine(
         args.video_engine, capsule_params, capsule_defaults
     )
+    video_resolution = resolve_video_resolution(
+        None, capsule_params, capsule_defaults
+    )
     force_image_fallback_video = bool(capsule_defaults.get("force_image_fallback_video"))
     video_generation_route = capsule_defaults.get("video_generation_route")
 
@@ -522,6 +530,8 @@ def main():
         kwargs["image_engine"] = image_engine
     if video_engine:
         kwargs["video_engine"] = video_engine
+    if video_resolution:
+        kwargs["video_resolution"] = video_resolution
     if force_image_fallback_video:
         kwargs["force_image_fallback_video"] = True
     if video_generation_route:

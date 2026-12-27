@@ -196,6 +196,29 @@ def resolve_video_engine(
     return ""
 
 
+def resolve_video_resolution(
+    cli_resolution: str | None = None,
+    capsule_params: dict[str, object] | None = None,
+    capsule_defaults: dict[str, object] | None = None,
+) -> str:
+    """Resolve the requested video resolution tier.
+
+    Empty means "let the engine decide": the engine catalog knows which tier
+    the selected model owns, so an unset value never has to guess.
+    """
+    params = capsule_params if isinstance(capsule_params, dict) else {}
+    defaults = capsule_defaults if isinstance(capsule_defaults, dict) else {}
+    for candidate in (
+        cli_resolution,
+        params.get("video_resolution"),
+        defaults.get("video_resolution"),
+    ):
+        value = _clean_engine(candidate)
+        if value:
+            return value
+    return ""
+
+
 __all__ = [
     "VideoGenerationConfig",
     "VideoGenerationMode",
@@ -216,4 +239,5 @@ __all__ = [
     "validate_video_engine",
     "get_recommended_engine",
     "resolve_video_engine",
+    "resolve_video_resolution",
 ]

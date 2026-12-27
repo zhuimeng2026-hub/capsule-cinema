@@ -35,6 +35,7 @@ class VideoGenerator:
         enable_quality_check: bool = None,
         max_regeneration_attempts: int = None,
         aspect_ratio: str = None,
+        resolution: str = None,
         force_image_fallback: bool = False,
         fallback_animation_type: str = "auto",
         execution_directive: Dict | None = None,
@@ -127,6 +128,7 @@ class VideoGenerator:
                     output_dir=output_dir,
                     engine=current_engine,
                     aspect_ratio=aspect_ratio,
+                    resolution=resolution,
                     execution_directive=execution_directive,
                 )
 
@@ -137,6 +139,7 @@ class VideoGenerator:
                         image_outputs=image_outputs,
                         output_dir=output_dir,
                         engine=current_engine,
+                        resolution=resolution,
                         max_regeneration_attempts=max_regeneration_attempts,
                         execution_directive=execution_directive,
                     )
@@ -374,6 +377,7 @@ class VideoGenerator:
         output_dir: str,
         engine: str,
         aspect_ratio: str = "9:16",
+        resolution: str = None,
         execution_directive: Dict | None = None,
     ) -> Dict:
         temp_image_outputs = {}
@@ -409,6 +413,7 @@ class VideoGenerator:
             output_dir=output_dir,
             engine=engine,
             aspect_ratio=aspect_ratio,
+            **({"resolution": resolution} if resolution else {}),
         )
 
         mapped_outputs = {}
@@ -426,6 +431,7 @@ class VideoGenerator:
         output_dir: str,
         engine: str,
         max_regeneration_attempts: int,
+        resolution: str = None,
         execution_directive: Dict | None = None,
     ) -> Dict:
         original_to_temp = {original_idx: temp_idx for temp_idx, (original_idx, _) in enumerate(scene_list)}
@@ -457,6 +463,7 @@ class VideoGenerator:
                         }],
                         output_dir=output_dir,
                         engine=engine,
+                        **({"resolution": resolution} if resolution else {}),
                     )
                     new_path = regenerated.get("outputs", {}).get(temp_index)
                     if not new_path:

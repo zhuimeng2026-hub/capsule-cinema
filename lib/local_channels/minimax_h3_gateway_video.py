@@ -55,12 +55,24 @@ _SUCCESS_STATES = {"succeeded", "success", "completed"}
 _TERMINAL_FAILURE_STATES = {"failed", "cancelled", "canceled", "expired", "rejected", "error"}
 _QUOTA_EXHAUSTED_CODE = "2056"
 
-H3_MODELS = (
-    "MiniMax-H3",
-    "MiniMax-H3-Highspeed",
-    "MiniMax-H3-Lite",
-    "MiniMax-H3-Max",
-)
+def h3_models() -> tuple[str, ...]:
+    """H3 V2 model ids the engine catalog knows about.
+
+    The engine catalog is the single source of truth: a model is supported
+    once it has its own resolution tier entry there, so supporting another H3
+    member is a catalog change, not a code change.
+    """
+    spec = get_engine_spec("gateway-minimax-h3")
+    if spec is None:
+        return ()
+    models = spec.cap("models") or []
+    if not models:
+        # A local overlay may replace the catalog entry; fall back to the
+        # per-model tables so the model list never depends on one field.
+        models = list(spec.cap("model_resolutions") or {}) or list(
+            spec.cap("model_durations") or {}
+        )
+    return tuple(str(model) for model in models)
 
 
 class H3GatewayUnavailableError(RuntimeError):
@@ -104,8 +116,9 @@ def _json(response: requests.Response) -> dict[str, Any]:
 def gateway_models() -> frozenset[str]:
     """Models the operator has declared available on the gateway channel.
 
-    The gateway currently has no H3 channel, so the default is empty on purpose.
-    Listing a model here is an explicit operator decision, not a guess.
+    The desktop injects this from the server-issued allow list, so it names
+    the models the upstream gateway actually serves. An empty list means no
+    H3 channel is configured, and every H3 submission is refused.
     """
     raw = os.getenv("NEW_API_H3_ALLOWED_MODELS", "")
     return frozenset(item.strip() for item in raw.split(",") if item.strip())
@@ -123,9 +136,10 @@ def require_h3_gateway_model(model: str) -> str:
     """Reject H3 models the gateway has not been configured to serve."""
 
     key = str(model or "").strip()
-    if key not in H3_MODELS:
+    supported = h3_models()
+    if key not in supported:
         raise H3GatewayUnavailableError(
-            f"Model {key or '<empty>'} is not a MiniMax H3 V2 model; expected one of {', '.join(H3_MODELS)}",
+            f"Model {key or '<empty>'} is not a MiniMax H3 V2 model; expected one of {', '.join(supported)}",
             model=key,
         )
     available = gateway_models()
@@ -368,19 +382,18 @@ class _H3GatewayTool(BaseTool):
         return (os.getenv(self.model_env) or "").strip() or self.default_model
 
     def _default_resolution(self, model: str = "") -> str:
+        """The tier to use when the caller did not ask for one.
+
+        The engine-level ``resolutions`` list is the union over every model the
+        engine key can serve, so its last entry (2K) is not a valid default for
+        models without a 2K tier. The per-model table in the engine catalog is
+        the only place that knows which tier a model owns.
+        """
         spec = get_engine_spec(self.engine_key)
-        resolutions = [str(item) for item in (spec.cap("resolutions") or [])] if spec is not None else []
-        if not resolutions:
+        if spec is None:
             return "768P"
-        upper = {item.upper() for item in resolutions}
-        # The shared gateway engine lists 2K (H3's top tier) last. H3-Max has
-        # no 2K tier, so taking that entry would reject every call that omits
-        # an explicit resolution — including the batch storyboard path.
-        if str(model).strip() == "MiniMax-H3-Max" and "2K" in upper:
-            for preferred in ("480P", "768P"):
-                if preferred in upper:
-                    return preferred
-        return resolutions[-1]
+        chosen = spec.default_resolution_for_model(model)
+        return chosen or "768P"
 
     def _default_duration(self) -> int:
         spec = get_engine_spec(self.engine_key)
@@ -430,7 +443,14 @@ class _H3GatewayTool(BaseTool):
 
         selected_model = str(model or self._model()).strip()
         chosen_resolution = str(resolution or self._default_resolution(selected_model)).strip().upper()
-        allowed_resolutions = {str(item).upper() for item in (spec.cap("resolutions") or [])}
+        # Validate against the tiers this model owns, not the engine-wide union:
+        # 2K belongs to MiniMax-H3 and no other H3 member accepts it.
+        model_resolutions = {
+            str(item).upper() for item in spec.resolutions_for_model(selected_model)
+        }
+        allowed_resolutions = model_resolutions or {
+            str(item).upper() for item in (spec.cap("resolutions") or [])
+        }
         if allowed_resolutions and chosen_resolution not in allowed_resolutions:
             return {
                 "success": False,

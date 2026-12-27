@@ -95,6 +95,16 @@ class UniversalVideoGenerationSchema(BaseModel):
     aspect_ratio: str = Field("9:16", description="Aspect ratio")
 
 
+def _engine_accepts_resolution(engine: str) -> bool:
+    """Whether an engine declares a resolution tier at all.
+
+    Only engines that publish resolution tiers can receive the parameter; the
+    others reject unknown parameters instead of silently ignoring them.
+    """
+    spec = get_engine_spec(engine)
+    return bool(spec is not None and spec.cap("resolutions"))
+
+
 def resolve_video_tool(engine: str) -> BaseTool:
     """Instantiate the registered tool for an engine, or raise UnsupportedVideoEngineError."""
     engine = normalize_video_engine(engine)
@@ -238,7 +248,7 @@ class GenerateAllVideosTool(BaseTool):
         # These two are explicit tool parameters now, so they must be handed
         # back to the per-scene adapter or the batch silently drops them.
         engine_kwargs = dict(kwargs)
-        if resolution is not None:
+        if resolution is not None and _engine_accepts_resolution(engine):
             engine_kwargs["resolution"] = resolution
         if model is not None:
             engine_kwargs["model"] = model
