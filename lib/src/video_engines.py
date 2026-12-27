@@ -45,6 +45,22 @@ class VideoEngineSpec:
         return int(low), int(high)
 
     @property
+    def allowed_durations(self) -> Optional[tuple[int, ...]]:
+        """Discrete duration steps for engines that reject intermediate values."""
+        values = self.cap("allowed_durations")
+        return tuple(int(v) for v in values) if values is not None else None
+
+    def duration_range_for_model(self, model: str) -> tuple[int, int]:
+        """Model-specific bounds when an engine key covers several models."""
+        records = self.cap("model_durations") or {}
+        name = (model or "").strip().lower()
+        for key, bounds in records.items():
+            if name == key.lower():
+                low, high = bounds
+                return int(low), int(high)
+        return self.duration_range
+
+    @property
     def automatic_duration(self) -> Optional[int]:
         value = self.cap("automatic_duration")
         return None if value is None else int(value)
@@ -63,7 +79,7 @@ class VideoEngineSpec:
                 return value
         return self.default_model
 
-    def validate_duration(self, value: int | float | str) -> int:
+    def validate_duration(self, value: int | float | str, model: str = "") -> int:
         text = str(value).strip().lower()
         if text.endswith("s"):
             text = text[:-1]
@@ -73,7 +89,10 @@ class VideoEngineSpec:
         result = int(numeric)
         if self.automatic_duration is not None and result == self.automatic_duration:
             return result
-        low, high = self.duration_range
+        low, high = self.duration_range_for_model(model)
+        allowed = self.allowed_durations
+        if allowed is not None and result not in allowed:
+            raise ValueError(f"{self.key} duration must be one of {', '.join(str(v) for v in allowed)} seconds")
         if not low <= result <= high:
             auto = f", or {self.automatic_duration}" if self.automatic_duration is not None else ""
             raise ValueError(f"{self.key} duration must be an integer from {low} to {high}{auto}")
@@ -140,6 +159,20 @@ def catalog_engine_keys() -> list[str]:
     return list(_catalog())
 
 
+def duration_range(engine: str, model: str = "") -> tuple[int, int]:
+    """Return the accepted single-clip duration bounds for an engine/model."""
+    spec = get_engine_spec(engine)
+    if spec is None:
+        raise ValueError(f"Video engine {engine!r} is not described in {CATALOG_FILE}")
+    return spec.duration_range_for_model(model)
+
+
+def allowed_durations(engine: str, model: str = "") -> Optional[tuple[int, ...]]:
+    """Return discrete duration steps, or ``None`` for a continuous integer range."""
+    spec = get_engine_spec(engine)
+    return spec.allowed_durations if spec is not None else None
+
+
 def default_engine() -> str:
     rules = _selection_rules()
     return normalize_engine_name(str(rules.get("default") or "seedance2.0"))
@@ -182,8 +215,10 @@ def registered_video_engines(*, include_inactive: bool = False) -> dict[str, str
 
 __all__ = [
     "VideoEngineSpec",
+    "allowed_durations",
     "catalog_engine_keys",
     "default_engine",
+    "duration_range",
     "get_engine_spec",
     "normalize_engine_name",
     "registered_video_engines",
