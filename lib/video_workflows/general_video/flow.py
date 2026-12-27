@@ -979,6 +979,7 @@ class AgnoGeneralVideoFlow(BaseVideoFlow):
                 execution_directive=self.state.get('capsule_video_directive') or None,
                 required_flags=self.state.get('video_role_requirements') or None,
                 allow_static_fallback=self._allows_static_video_fallback(),
+                audio_outputs=audio_outputs,
             )
             self.state['video_generation_result'] = video_result
             logger.info(f"✅ 视频生成完成")
@@ -1486,7 +1487,7 @@ class AgnoGeneralVideoFlow(BaseVideoFlow):
                 'image_generation': (self.state.get('image_generation_result') or {}).get('summary', {}),
                 'generation_blockers': self._generation_blockers(),
                 'audio_generated': bool(self.state.get('audio_generation_result')),
-                'subtitles_added': bool(self.state.get('subtitled_video_result')),
+                'subtitles_added': self._subtitles_applied(),
                 'bgm_added': bool(self.state.get('bgm_added_result')),
             },
             'artifacts': artifacts,
@@ -1540,6 +1541,14 @@ class AgnoGeneralVideoFlow(BaseVideoFlow):
 
         return sorted(set(blockers))
 
+    def _subtitles_applied(self) -> bool:
+        """True only when at least one scene actually received subtitles."""
+        summary = (self.state.get('subtitled_video_result') or {}).get('summary') or {}
+        try:
+            return int(summary.get('successful') or 0) > 0
+        except (TypeError, ValueError):
+            return False
+
     def _build_final_result(self) -> Dict[str, Any]:
         """构建最终结果"""
         generation_blockers = self._generation_blockers()
@@ -1571,7 +1580,7 @@ class AgnoGeneralVideoFlow(BaseVideoFlow):
                 'image_generated': image_summary.get('successful'),
                 'image_failed': image_summary.get('failed'),
                 'audio_generated': bool(self.state.get('audio_generation_result')),
-                'subtitles_added': self.state.get('add_subtitles', True),
+                'subtitles_added': self._subtitles_applied(),
                 'bgm_added': bool(self.state.get('bgm_added_result')),
                 'total_time': self.state.get('total_time_formatted'),
             }

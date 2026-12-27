@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import os
 import time
+import uuid
 from pathlib import Path
 from typing import Any, Optional, Type
 
@@ -55,14 +56,14 @@ def _resolution_hint(size_hint: Optional[str], fallback: Any) -> str:
     return text
 
 
-def _seconds(value: Any, engine: str, default: Optional[int]) -> int:
+def _seconds(value: Any, engine: str, default: Optional[int], model: str = "") -> int:
     """Validate the duration against the engine catalog when the caller passes one."""
     if value in (None, ""):
         if default is None:
             raise ValueError(f"{engine}: duration is required")
         return int(default)
     spec = get_engine_spec(engine)
-    return spec.validate_duration(value) if spec is not None else int(value)
+    return spec.validate_duration(value, model=model) if spec is not None else int(value)
 
 
 class _GatewayVideoTool(BaseTool):
@@ -125,7 +126,7 @@ class _GatewayVideoTool(BaseTool):
 
         model = self._model()
         try:
-            seconds = _seconds(duration, engine, self._default_seconds())
+            seconds = _seconds(duration, engine, self._default_seconds(), model=model)
         except (TypeError, ValueError) as exc:
             return {"success": False, "engine": engine, "error": f"{engine} duration error: {exc}"}
 
@@ -140,7 +141,7 @@ class _GatewayVideoTool(BaseTool):
                 resolved_dir = resolve_video_output_dir(output_dir, None, DEFAULT_OUTPUT_DIR, ())
             except ValueError as exc:
                 return {"success": False, "engine": engine, "error": str(exc)}
-            destination = Path(resolved_dir) / f"{engine.replace('.', '_')}_{int(time.time())}.mp4"
+            destination = Path(resolved_dir) / f"{engine.replace('.', '_')}_{int(time.time())}_{uuid.uuid4().hex[:8]}.mp4"
 
         try:
             result = gw.generate_video(

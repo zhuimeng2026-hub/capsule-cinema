@@ -38,6 +38,21 @@ class PostProcessor:
         self.bgm_tool = AddBackgroundMusicTool()
         self.social_media_tool = SocialMediaCopywritingTool()
 
+    @staticmethod
+    def _fallback_subtitle_text(scene: Dict) -> str:
+        """Derive a short subtitle when a locked storyboard has no subtitle fields."""
+        description = str(scene.get('description') or '').strip()
+        if not description:
+            return ''
+        match = re.search(r'叠字\s*[:：]\s*([\s\S]+)$', description)
+        candidate = (
+            match.group(1)
+            if match
+            else re.split(r'[。！？!?]', description, maxsplit=1)[0]
+        ).strip()
+        candidate = re.sub(r'^[「『“"\'‘]+|[」』”"\'’。.]+$', '', candidate).strip()
+        return candidate[:30]
+
     def add_subtitles(
         self,
         video_result: Dict,
@@ -124,13 +139,20 @@ class PostProcessor:
                         custom_font_path=custom_font_path
                     )
                 else:
-                    subtitle_text = scene.get('subtitle_text', '')
+                    subtitle_text = str(scene.get('subtitle_text') or '').strip()
                     if not subtitle_text:
-                        narration = scene.get('narration', '')
+                        narration = str(scene.get('narration') or '').strip()
                         if narration:
-                            subtitle_text = narration.strip()[:30]
+                            subtitle_text = narration[:30]
+                    if not subtitle_text:
+                        subtitle_text = self._fallback_subtitle_text(scene)
+                        if subtitle_text:
+                            logger.info(
+                                f"场景{i}: 缺少 subtitle_text/narration，回退使用分镜描述作为字幕: {subtitle_text}"
+                            )
 
                     if not subtitle_text:
+                        logger.warning(f"⚠️ 场景{i}: 没有可用的字幕文本，跳过字幕")
                         subtitled_outputs[i] = video_path
                         failed_count += 1
                         continue
@@ -254,7 +276,7 @@ class PostProcessor:
                 audio_path = None
 
             video_gen_type = storyboard[i].get('video_generation_type', VIDEO_TYPE.IMAGE_TO_VIDEO)
-            if video_gen_type not in (VIDEO_TYPE.IMAGE_TO_VIDEO, 'text_to_video'):
+            if video_gen_type not in (VIDEO_TYPE.IMAGE_TO_VIDEO, 'text_to_video', 'still_image'):
                 logger.warning(f"  场景{i}: 不支持的 video_generation_type={video_gen_type}，按普通视频片段处理")
 
             # 常规模式：根据时长进行剪辑

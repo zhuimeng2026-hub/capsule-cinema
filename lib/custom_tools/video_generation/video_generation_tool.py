@@ -248,13 +248,16 @@ class GenerateAllVideosTool(BaseTool):
             image_path = image_paths.get(scene_index) or image_paths.get(i)
             if not image_path:
                 return i, {"error": f"Missing image for scene {scene_index}", "engine": engine}
+            scene_kwargs = dict(engine_kwargs)
+            if scene.get("duration") is not None:
+                scene_kwargs["duration"] = scene.get("duration")
             return i, single_tool._run(
                 image_path=image_path,
                 scene=scene,
                 output_dir=output_dir,
                 engine=engine,
                 aspect_ratio=aspect_ratio,
-                **engine_kwargs,
+                **scene_kwargs,
             )
 
         with ThreadPoolExecutor(max_workers=max_workers) as executor:

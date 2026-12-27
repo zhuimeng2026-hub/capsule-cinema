@@ -190,7 +190,9 @@ class ImageToVideoFallbackTool(BaseTool):
         output_path: str,
         duration: float = 5.0,
         scene_id: int = 0,
-        animation_type: str = 'auto'
+        animation_type: str = 'auto',
+        width: int = 1080,
+        height: int = 1920
     ) -> Dict:
         """
         简化的图片转视频接口，自动选择合适的动画效果
@@ -212,7 +214,9 @@ class ImageToVideoFallbackTool(BaseTool):
             image_path=image_path,
             output_path=output_path,
             duration=duration,
-            animation_type=animation_type
+            animation_type=animation_type,
+            width=width,
+            height=height
         )
 
         # 重置随机种子

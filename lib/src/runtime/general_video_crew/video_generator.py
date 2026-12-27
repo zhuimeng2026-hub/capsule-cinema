@@ -6,6 +6,7 @@ from custom_tools.quality_check import VideoQualityCheckerTool
 from custom_tools.video_generation import GenerateAllVideosTool
 from custom_tools.video_generation.video_generation_tool import select_video_prompt_by_engine
 from custom_tools.video_processing import ImageToVideoFallbackTool
+from custom_tools.video_processing.video_duration_tool import VideoTimeLengthManager
 from src.capsule_resolver import resolve_video_fallback
 from src.config_registry import load_tool_registry
 from src.logger import get_logger
@@ -37,6 +38,7 @@ class VideoGenerator:
         execution_directive: Dict | None = None,
         required_flags: Optional[List[str]] = None,
         allow_static_fallback: bool = True,
+        audio_outputs: Optional[List] = None,
     ) -> Dict:
         engine = normalize_video_engine_name(engine or CONFIG.DEFAULT_VIDEO_ENGINE)
         enable_quality_check = (
@@ -64,10 +66,33 @@ class VideoGenerator:
         all_outputs = {}
         last_error = None
 
+        # Locked storyboards can mark a shot as a still frame (still_image).
+        # Render those locally as a static clip from the scene image instead
+        # of sending them to a paid video engine.
+        still_indices = {
+            index
+            for index, scene in enumerate(storyboard)
+            if self._is_still_scene(scene)
+        }
+        if still_indices:
+            logger.info(
+                f"🖼️ 检测到 {len(still_indices)} 个静帧场景，使用本地静帧动画生成（不调用视频引擎）"
+            )
+            all_outputs.update(
+                self._generate_still_videos(
+                    storyboard, image_outputs, output_dir, still_indices,
+                    aspect_ratio=aspect_ratio,
+                    audio_outputs=audio_outputs,
+                )
+            )
+        paid_indices = [
+            index for index in range(len(storyboard)) if index not in still_indices
+        ]
+
         for current_engine in fallback_engines:
             missing_indices = [
                 index
-                for index in range(len(storyboard))
+                for index in paid_indices
                 if not self._is_valid_output(all_outputs.get(index))
             ]
             if not missing_indices:
@@ -195,6 +220,76 @@ class VideoGenerator:
     def _is_valid_output(value: object) -> bool:
         return bool(value and isinstance(value, str) and not value.startswith("错误"))
 
+    @staticmethod
+    def _is_still_scene(scene: object) -> bool:
+        return (
+            isinstance(scene, dict)
+            and str(scene.get("video_generation_type") or "").strip().lower()
+            == "still_image"
+        )
+
+    def _generate_still_videos(
+        self,
+        storyboard: List[Dict],
+        image_outputs: Dict,
+        output_dir: str,
+        indices: set,
+        aspect_ratio: str = "9:16",
+        audio_outputs: Optional[List] = None,
+    ) -> Dict:
+        width, height = (1920, 1080) if aspect_ratio == "16:9" else (1080, 1920)
+        still_dir = Path(output_dir)
+        still_dir.mkdir(parents=True, exist_ok=True)
+        outputs: Dict = {}
+        for index in sorted(indices):
+            scene = storyboard[index]
+            image_path = image_outputs.get(index)
+            if (
+                not image_path
+                or (isinstance(image_path, str) and image_path.startswith("错误"))
+                or not Path(str(image_path)).exists()
+            ):
+                logger.warning(f"⚠️ 场景{index}图片不可用，无法生成静帧片段")
+                outputs[index] = "错误: 图片不可用"
+                continue
+            output_path = still_dir / f"scene_{index:02d}_still.mp4"
+            planned_duration = float(scene.get("duration", CONFIG.DEFAULT_SCENE_DURATION) or CONFIG.DEFAULT_SCENE_DURATION)
+            duration = planned_duration
+            audio_path = (
+                audio_outputs[index]
+                if isinstance(audio_outputs, list) and index < len(audio_outputs)
+                else None
+            )
+            if isinstance(audio_path, str) and audio_path:
+                audio_duration = VideoTimeLengthManager.get_audio_duration(audio_path)
+                if audio_duration and audio_duration > duration:
+                    duration = round(audio_duration + 0.2, 2)
+                    logger.info(
+                        f"🖼️ 场景{index}: 配音 {audio_duration:.2f}s 长于分镜 {planned_duration:.2f}s，静帧片段延长至 {duration:.2f}s"
+                    )
+            result = self.image_fallback_tool.create_video_from_image(
+                image_path=str(image_path),
+                output_path=str(output_path),
+                duration=duration,
+                scene_id=index,
+                animation_type="static",
+                width=width,
+                height=height,
+            )
+            if result.get("status") == "success" and self._is_valid_output(
+                result.get("output_path")
+            ):
+                outputs[index] = result["output_path"]
+                logger.info(
+                    f"🖼️ 场景{index}: 静帧片段已本地生成（未调用视频引擎）: {output_path}"
+                )
+            else:
+                logger.warning(
+                    f"⚠️ 场景{index}: 静帧片段生成失败: {result.get('error', '未知错误')}"
+                )
+                outputs[index] = f"错误: {result.get('error', '未知错误')}"
+        return outputs
+
     def _fallback_engines(self, engine: str, required_flags: Optional[List[str]] = None) -> List[str]:
         # MiniMax H3 V2 is the explicit 2K route. Falling back to the default
         # 720p engine would silently violate a high-resolution requirement.
@@ -243,6 +338,7 @@ class VideoGenerator:
                 "video_prompt": video_prompt,
                 "video_prompt_chinese": scene.get("video_prompt_chinese", ""),
                 "video_prompt_english": scene.get("video_prompt_english", ""),
+                "duration": scene.get("duration"),
                 "original_index": original_index,
             })
 
@@ -298,6 +394,7 @@ class VideoGenerator:
                                 select_video_prompt_by_engine(scene, engine),
                                 execution_directive,
                             ),
+                            "duration": (scene or {}).get("duration"),
                             "original_index": original_index,
                         }],
                         output_dir=output_dir,
