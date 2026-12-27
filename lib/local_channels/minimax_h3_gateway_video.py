@@ -33,6 +33,7 @@ from __future__ import annotations
 import os
 import re
 import time
+import uuid
 from pathlib import Path
 from typing import Any, Optional, Type
 
@@ -438,7 +439,12 @@ class _H3GatewayTool(BaseTool):
             }
         seconds = self._default_duration() if duration in (None, "") else duration
         try:
-            seconds = spec.validate_duration(seconds)
+            low, high = spec.duration_range_for_model(selected_model)
+            requested = float(seconds)
+            if not requested.is_integer():
+                raise ValueError("duration must use whole seconds")
+            clamped = int(min(max(requested, low), high))
+            seconds = spec.validate_duration(clamped, model=selected_model)
         except (TypeError, ValueError) as exc:
             return {"success": False, "engine": engine, "error": f"{engine} duration error: {exc}"}
 
@@ -448,7 +454,7 @@ class _H3GatewayTool(BaseTool):
                 resolved_dir = resolve_video_output_dir(output_dir, None, DEFAULT_OUTPUT_DIR, ())
             except ValueError as exc:
                 return {"success": False, "engine": engine, "error": str(exc)}
-            destination = Path(resolved_dir) / f"{engine.replace('.', '_')}_{int(time.time())}.mp4"
+            destination = Path(resolved_dir) / f"{engine.replace('.', '_')}_{int(time.time())}_{uuid.uuid4().hex[:8]}.mp4"
 
         try:
             result = generate_h3_video(

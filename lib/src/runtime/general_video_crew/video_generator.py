@@ -1,5 +1,6 @@
 from pathlib import Path
 from typing import Dict, List, Optional
+import math
 import os
 
 from custom_tools.quality_check import VideoQualityCheckerTool
@@ -10,6 +11,7 @@ from custom_tools.video_processing.video_duration_tool import VideoTimeLengthMan
 from src.capsule_resolver import resolve_video_fallback
 from src.config_registry import load_tool_registry
 from src.logger import get_logger
+from src.video_engines import get_engine_spec
 from src.video_generation_config import normalize_video_engine_name
 from .config import CONFIG
 
@@ -100,7 +102,25 @@ class VideoGenerator:
 
             logger.info(f"🎬 使用视频生成引擎: {current_engine}，补齐 {len(missing_indices)} 个场景")
             try:
-                scene_list = [(index, storyboard[index]) for index in missing_indices]
+                scene_list = []
+                for index in missing_indices:
+                    scene = dict(storyboard[index])
+                    audio_duration = self._audio_duration(audio_outputs, index)
+                    fitted = self._fit_duration_for_engine(
+                        scene.get("duration"), current_engine, audio_duration
+                    )
+                    if fitted is not None:
+                        planned = scene.get("duration")
+                        if audio_duration and audio_duration + 0.2 > float(planned or 0):
+                            logger.info(
+                                f"⏱️ 场景{index}: 配音 {audio_duration:.2f}s 长于分镜 {planned}s，请求时长调整为 {fitted}s"
+                            )
+                        else:
+                            logger.info(
+                                f"⏱️ 场景{index}: 分镜 {planned}s 调整到引擎允许的 {fitted}s"
+                            )
+                        scene["duration"] = fitted
+                    scene_list.append((index, scene))
                 partial_outputs = self._generate_video_batch(
                     scene_list=scene_list,
                     image_outputs=image_outputs,
@@ -219,6 +239,44 @@ class VideoGenerator:
     @staticmethod
     def _is_valid_output(value: object) -> bool:
         return bool(value and isinstance(value, str) and not value.startswith("错误"))
+
+    @staticmethod
+    def _audio_duration(audio_outputs, index: int) -> float:
+        audio_path = (
+            audio_outputs[index]
+            if isinstance(audio_outputs, list) and index < len(audio_outputs)
+            else None
+        )
+        if not isinstance(audio_path, str) or not audio_path:
+            return 0.0
+        return float(VideoTimeLengthManager.get_audio_duration(audio_path) or 0.0)
+
+    @staticmethod
+    def _fit_duration_for_engine(planned, engine: str, audio_duration: float):
+        try:
+            planned_value = float(planned)
+        except (TypeError, ValueError):
+            return None
+        needed = max(
+            planned_value,
+            audio_duration + 0.2 if audio_duration else planned_value,
+        )
+        spec = get_engine_spec(engine)
+        if spec is None:
+            target = math.ceil(needed - 1e-6)
+        else:
+            model = spec.resolve_model() if hasattr(spec, "resolve_model") else ""
+            low, high = spec.duration_range_for_model(model)
+            target = max(math.ceil(needed - 1e-6), int(low))
+            allowed = spec.allowed_durations
+            if allowed:
+                valid = sorted(int(item) for item in allowed if low <= int(item) <= high)
+                if valid:
+                    target = next((item for item in valid if item >= target), valid[-1])
+            target = min(target, int(high))
+        if float(target) == planned_value:
+            return None
+        return target
 
     @staticmethod
     def _is_still_scene(scene: object) -> bool:
