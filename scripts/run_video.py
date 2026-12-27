@@ -325,8 +325,13 @@ def apply_post_run_delivery_status(result: dict, *, storyboarding_only: bool = F
         checkpoint = _read_json(Path(checkpoint_path), {})
         checkpoint_status = checkpoint.get("status") if isinstance(checkpoint, dict) else ""
         result["release_checkpoint_status"] = checkpoint_status
-        if checkpoint_status and checkpoint_status != "pass":
-            qa_blockers.append("release_checkpoint_not_pass")
+        # ``needs_review`` means the final video, edit plan validation and local
+        # QA all passed and the checkpoint only lacks a quality score / review.
+        # It stays deliverable with a review flag; only ``blocked`` (or an
+        # unknown non-pass status) blocks delivery.
+        result["release_review_required"] = checkpoint_status == "needs_review"
+        if checkpoint_status and checkpoint_status not in {"pass", "needs_review"}:
+            qa_blockers.append("release_checkpoint_blocked")
 
     result["qa_blockers"] = sorted(set(qa_blockers))
     result["deliverable"] = not result["qa_blockers"]

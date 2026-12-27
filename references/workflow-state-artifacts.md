@@ -209,7 +209,7 @@ Use `scripts/validate_edit_plan.py` immediately after building the plan. It writ
 
 Use `scripts/plan_repairs.py` after `scripts/score_video_quality.py` writes `qa/video_quality_score.json`. The public scorer is provider-free; an optional video-analysis tool may be supplied only through the local overlay. The repair planner does not edit files. It maps blockers and required manual-review checks to a `qa/repair_plan.json` with command hints such as scene rerun, subtitle rerender, audio remix, or route replanning.
 
-Use `scripts/release_checkpoint.py` before final handoff. It writes `release/release_checkpoint.json` with readiness status, score, blockers, warnings, and artifact paths. A checkpoint can be `blocked`, `needs_review`, or `pass`; only `pass` with `release_ready=true` is clean for delivery.
+Use `scripts/release_checkpoint.py` before final handoff. It writes `release/release_checkpoint.json` with readiness status, score, blockers, warnings, and artifact paths. A checkpoint can be `blocked`, `needs_review`, or `pass`; only `pass` with `release_ready=true` is clean for delivery. In `run_video.py`, a `needs_review` checkpoint (for example when the generic route has no `qa/video_quality_score.json`) still leaves the run deliverable with `release_review_required=true` as long as the final video, edit-plan validation, and local video QA pass; a `blocked` checkpoint marks the run non-deliverable.
 
 ## Decision Log
 
