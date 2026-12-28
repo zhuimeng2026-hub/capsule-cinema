@@ -53,6 +53,13 @@ REQUIRED_PLANNING_RESULTS = {
 }
 
 
+def safe_video_filename(title: str, fallback: str = "通用视频") -> str:
+    """Derive a Windows-safe, bounded file stem from an LLM-generated title."""
+    cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]', '', str(title or ''))
+    cleaned = re.sub(r'\s+', '_', cleaned).strip('_. ')
+    return cleaned[:60].rstrip('_. ') or fallback
+
+
 def normalize_image_engine_name(engine: str) -> str:
     """Normalize capsule tool class names to runtime image engine names."""
     value = str(engine or '').strip()
@@ -1033,7 +1040,7 @@ class AgnoGeneralVideoFlow(BaseVideoFlow):
             # 2.7 拼接视频
             logger.info("🔗 步骤2.7: 拼接视频...")
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            video_title = self.state.get('video_title', '通用视频').replace(' ', '_')
+            video_title = safe_video_filename(self.state.get('video_title'))
             final_video_path = Path(self.state['output_dirs']['final']) / f"{video_title}_{timestamp}.mp4"
 
             # 从分镜中提取音效配置（音效已在 crew.py 的 build_storyboard 中验证并添加到分镜）
